@@ -21,6 +21,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { appendNote } from './append-core.js';
+import { appendJob, validJournalDate } from './request.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
@@ -88,8 +89,9 @@ const server = http.createServer(async (req, res) => {
     return send(res, 400, { error: `invalid JSON body: ${e.message}` });
   }
 
-  const { connector: connectorName, texts } = body;
+  const { connector: connectorName, texts, date } = body;
   if (!connectorName) return send(res, 400, { error: 'body requires "connector"' });
+  if (date !== undefined && !validJournalDate(date)) return send(res, 400, { error: 'date must be a valid YYYY-MM-DD' });
 
   let conn;
   try {
@@ -101,7 +103,7 @@ const server = http.createServer(async (req, res) => {
   if (conn.type !== 'affine') return send(res, 400, { error: `connector '${connectorName}' is not type "affine"` });
 
   try {
-    const result = await appendNote({ ...conn, texts });
+    const result = await appendNote(appendJob(conn, texts, date));
     send(res, 200, { ok: true, ...result });
   } catch (e) {
     console.error(`[affine-sidecar] append via '${connectorName}' failed:`, e.message);

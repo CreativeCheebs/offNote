@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets
  * server-side connectors.json and runs the actual socket.io + Yjs CRDT sync.
  */
 object AffineSidecarClient {
-    fun append(connection: Connection, text: String) {
+    fun append(connection: Connection, text: String, date: String? = null) {
         val base = connection.sidecarUrl
             ?: throw IllegalStateException("connection '${connection.name}' has no sidecar_url configured")
         val token = connection.sidecarToken
@@ -25,6 +25,7 @@ object AffineSidecarClient {
         val body = JSONObject().apply {
             put("connector", connectorName)
             put("texts", JSONArray().put(text))
+            if (date != null) put("date", date)
         }.toString()
 
         val url = URL(base.trimEnd('/') + "/append")

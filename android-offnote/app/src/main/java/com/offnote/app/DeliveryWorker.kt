@@ -8,6 +8,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Background retry pass, mirroring retry_pending() in src-tauri/src/lib.rs:
@@ -42,7 +44,7 @@ class DeliveryWorker(appContext: Context, params: WorkerParameters) :
                 val failure = if (connection == null) {
                     RuntimeException("routing points to connection '$name' which is not defined")
                 } else {
-                    deliver(connection, note.data)
+                    deliver(connection, note.data, note.createdAt)
                 }
                 if (failure != null) {
                     remaining.add(name)
@@ -61,10 +63,13 @@ class DeliveryWorker(appContext: Context, params: WorkerParameters) :
     }
 
     /** Returns null on success, or the failure to record otherwise. */
-    private fun deliver(connection: Connection, data: String): Throwable? = try {
+    private fun deliver(connection: Connection, data: String, createdAt: String): Throwable? = try {
         when (connection.type) {
-            "markdown" -> deliverMarkdown(connection, data)
-            "affine" -> AffineSidecarClient.append(connection, data)
+            "markdown" -> deliverMarkdown(connection, data, createdAt)
+            "affine" -> {
+                val date = runCatching { Instant.parse(createdAt).atZone(ZoneId.systemDefault()).toLocalDate().toString() }.getOrNull()
+                AffineSidecarClient.append(connection, "$createdAt\n$data", date)
+            }
             else -> throw IllegalArgumentException("unknown connection type '${connection.type}'")
         }
         null
@@ -73,10 +78,10 @@ class DeliveryWorker(appContext: Context, params: WorkerParameters) :
     }
 
     /** Appends to a markdown file under app-private storage (no SAF prompt needed). */
-    private fun deliverMarkdown(connection: Connection, data: String) {
+    private fun deliverMarkdown(connection: Connection, data: String, createdAt: String) {
         val dir = File(applicationContext.filesDir, connection.path ?: "notes")
         dir.mkdirs()
         val file = File(dir, "offnote.md")
-        file.appendText("\n- ${nowIso()}: $data\n")
+        file.appendText("\n- $createdAt: $data\n")
     }
 }

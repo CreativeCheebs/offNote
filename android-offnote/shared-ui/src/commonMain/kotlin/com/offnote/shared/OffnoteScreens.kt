@@ -101,13 +101,13 @@ fun SettingsScreen(initialYaml: String, onSave: (String) -> Unit, onBack: () -> 
 data class OutboxItem(val id: Long, val createdAt: String, val text: String, val status: String, val failed: Boolean)
 
 @Composable
-fun OutboxScreen(items: List<OutboxItem>, onRetry: () -> Unit, onBack: () -> Unit, status: String = "") {
+fun OutboxScreen(items: List<OutboxItem>, onRetry: () -> Unit, onBack: () -> Unit, status: String = "", hasFailed: Boolean = items.any { it.failed }) {
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Outbox", style = MaterialTheme.typography.headlineMedium)
             if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onRetry) { Text("Retry delivery") }
+                if (hasFailed) Button(onClick = onRetry) { Text("Retry delivery") }
                 OutlinedButton(onClick = onBack) { Text("Back") }
             }
             if (items.isEmpty()) Text("Nothing captured yet.")

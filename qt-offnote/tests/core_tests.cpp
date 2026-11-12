@@ -131,7 +131,7 @@ static void testWriters() {
     CHECK(slurp(dir.filePath("md/2026-09-13.md")) ==
           "# Sunday, September 13 2026\n\n## 14:05:09\n\nhello\n\n## 14:05:09\n\nagain\n\n");
     CHECK(writeLogseq(dir.filePath("lg"), "one\ntwo", now, &err));
-    CHECK(slurp(dir.filePath("lg/journals/2026_09_13.md")) == "- 14:05 one\n  two\n");
+    CHECK(slurp(dir.filePath("lg/journals/2026_09_13.md")) == "- 14:05:09 one\n  two\n");
 }
 
 static void testRetry(const QString &sidecar) {
@@ -167,6 +167,7 @@ static void testRetry(const QString &sidecar) {
 
     Store s;
     CHECK(s.open(dbPath(), &err));
+    CHECK(s.failedCount() == 1);
     const QList<NoteRow> left = s.pending();
     CHECK(left.size() == 1);
     if (left.size() == 1) {
@@ -182,6 +183,9 @@ static void testRetry(const QString &sidecar) {
     CHECK(second.delivered == 0 && second.failed == 1);
     const QByteArray daily = slurp(QDir(dir.filePath("QuickNote/notes")).entryInfoList(QDir::Files).value(0).filePath());
     CHECK(daily.count("to two places") == 1 && daily.count("plain note") == 1);
+    const QDateTime saved = QDateTime::fromString("2026-09-13T00:00:00Z", Qt::ISODate).toLocalTime();
+    const QString savedFile = dir.filePath("QuickNote/notes/" + saved.toString("yyyy-MM-dd") + ".md");
+    CHECK(slurp(savedFile).contains(("## " + saved.toString("HH:mm:ss") + "\n\nplain note").toUtf8()));
 }
 
 int main(int argc, char **argv) {

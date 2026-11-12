@@ -22,12 +22,27 @@
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QSystemTrayIcon>
+#include <QSyntaxHighlighter>
+#include <QRegularExpression>
 #include <QTextEdit>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QWindow>
 #include <windows.h>
+
+class TagHighlighter : public QSyntaxHighlighter {
+public:
+    using QSyntaxHighlighter::QSyntaxHighlighter;
+    void highlightBlock(const QString &text) override {
+        static const QRegularExpression tags(QStringLiteral("(?:^|(?<=\\s))#[^\\s#]*[\\p{L}\\p{N}_/-]"), QRegularExpression::UseUnicodePropertiesOption);
+        QTextCharFormat format;
+        format.setForeground(QColor("#9fb2ff"));
+        format.setFontWeight(QFont::Bold);
+        auto matches = tags.globalMatch(text);
+        while (matches.hasNext()) { const auto match = matches.next(); setFormat(match.capturedStart(), match.capturedLength(), format); }
+    }
+};
 
 class CaptureWindow : public QWidget {
 public:
@@ -51,6 +66,7 @@ public:
         eyebrow->setObjectName("eyebrow");
         body->addWidget(eyebrow);
         editor = new QTextEdit();
+        new TagHighlighter(editor->document());
         editor->setPlaceholderText("What’s on your mind?");
         body->addWidget(editor, 1);
         auto *footer = new QHBoxLayout();
@@ -70,7 +86,7 @@ public:
         editor->installEventFilter(this);
         editor->setAccessibleName("Quick note");
         fade = new QPropertyAnimation(this, "windowOpacity", this);
-        fade->setDuration(150);
+        fade->setDuration(70);
         fade->setEasingCurve(QEasingCurve::OutCubic);
         connect(fade, &QPropertyAnimation::finished, this, [this] {
             if (hiding) { hide(); setWindowOpacity(1.0); hiding = false; }
@@ -150,8 +166,8 @@ private:
     // Small confirmation: the note box flashes green and the status says so, then the
     // window fades away. Cleared again before the next open.
     void showSaved(const QString &message, int holdMs) {
-        editor->setStyleSheet("QTextEdit, QTextEdit:hover, QTextEdit:focus { border: 1px solid #5ae08a; }");
-        status->setStyleSheet("QLabel#status { color: #5ae08a; }");
+        editor->setStyleSheet("QTextEdit, QTextEdit:hover, QTextEdit:focus { background: #173e2b; border: 3px solid #5ae08a; }");
+        status->setStyleSheet("QLabel#status { color: #5ae08a; font-size: 14px; font-weight: bold; }");
         status->setText(message);
         saveTimer.start(holdMs);
     }
@@ -188,10 +204,10 @@ private:
             return;  // the text stays in the box
         }
         editor->clear();
-        if (onSaved) onSaved();
         if (!configOk) showSaved("Saved locally. config.yaml has a problem: open Settings from the tray", 1800);
         else if (targets.isEmpty()) showSaved("Saved locally, but no default connection is set: open Settings", 1800);
-        else showSaved("Saved to local outbox", 700);
+        else showSaved("Saved to local outbox", 500);
+        if (onSaved) onSaved();
     }
     QTextEdit *editor;
     QLabel *status;
@@ -205,8 +221,11 @@ private:
 class HotkeyFilter : public QAbstractNativeEventFilter {
 public:
     explicit HotkeyFilter(CaptureWindow *window) : window(window) {}
+    std::function<void()> onSettings;
+    UINT settingsMessage = 0;
     bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override {
         MSG *msg = static_cast<MSG *>(message);
+        if (msg->message == settingsMessage && onSettings) { onSettings(); return true; }
         if (msg->message == WM_HOTKEY && msg->wParam == 1) { window->toggleNote(); return true; }
         return false;
     }
@@ -215,6 +234,13 @@ private:
 };
 
 int main(int argc, char **argv) {
+    const UINT settingsMessage = RegisterWindowMessageW(L"Offnote.OpenSettings.1");
+    HANDLE instance = CreateMutexW(nullptr, FALSE, L"Local\\Offnote.Qt.SingleInstance");
+    if (instance && GetLastError() == ERROR_ALREADY_EXISTS) {
+        PostMessageW(HWND_BROADCAST, settingsMessage, 0, 0);
+        CloseHandle(instance);
+        return 0;
+    }
     QApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
     const QIcon icon(":/app.png");
@@ -230,15 +256,18 @@ int main(int argc, char **argv) {
     Shortcut registered;
     bool hotkeyOn = false;
     int pendingCount = 0;
+    int failedCount = 0;
 
     QSystemTrayIcon tray(icon, &app);
     QMenu menu;
     QAction *outboxAction = nullptr;
+    QAction *retryAction = nullptr;
 
     auto updateTray = [&] {
         tray.setToolTip(pendingCount > 0 ? QStringLiteral("Offnote - %1 note(s) waiting to be delivered").arg(pendingCount)
                                          : QStringLiteral("Offnote"));
         if (outboxAction) outboxAction->setText(pendingCount > 0 ? QStringLiteral("Outbox (%1 waiting)").arg(pendingCount) : QStringLiteral("Outbox"));
+        if (retryAction) retryAction->setVisible(failedCount > 0);
     };
 
     // Reads config.yaml and applies it: save shortcut, hint text and the global hotkey. Returns
@@ -284,10 +313,13 @@ int main(int argc, char **argv) {
         }
         settings->showPage(page);
     };
+    filter.settingsMessage = settingsMessage;
+    filter.onSettings = [&] { openSettings(SettingsWindow::Connections); };
 
     delivery.onFinished = [&](const RetryResult &result) {
-        if (!result.skipped) {
+        if (!result.skipped && result.error.isEmpty()) {
             pendingCount = result.pending;
+            failedCount = result.failed;
             updateTray();
         }
         if (settings) settings->refreshOutbox();
@@ -302,7 +334,8 @@ int main(int argc, char **argv) {
     outboxAction = menu.addAction("Outbox");
     QObject::connect(outboxAction, &QAction::triggered, [&] { openSettings(SettingsWindow::Outbox); });
     QObject::connect(menu.addAction("Settings..."), &QAction::triggered, [&] { openSettings(SettingsWindow::Connections); });
-    QObject::connect(menu.addAction("Retry pending now"), &QAction::triggered, [&] { delivery.kick(); });
+    retryAction = menu.addAction("Retry pending now");
+    QObject::connect(retryAction, &QAction::triggered, [&] { delivery.kick(); });
     QObject::connect(menu.addAction("Reload config"), &QAction::triggered, [&] {
         const QString warning = applyConfig();
         tray.showMessage("Offnote", warning.isEmpty() ? QString("Config reloaded.") : warning);
@@ -321,7 +354,7 @@ int main(int argc, char **argv) {
     {
         Store store;
         QString ignored;
-        if (store.open(dbPath(), &ignored)) pendingCount = store.pendingCount();
+        if (store.open(dbPath(), &ignored)) { pendingCount = store.pendingCount(); failedCount = store.failedCount(); }
         updateTray();
     }
 
@@ -337,9 +370,9 @@ int main(int argc, char **argv) {
         Delivery::waitForIdle(5000);
     });
 
-    window.openNote();
-    if (app.arguments().contains("--settings")) openSettings(SettingsWindow::Connections);  // also handy for screenshots
+    openSettings(SettingsWindow::Connections);
     const int result = app.exec();
     if (hotkeyOn) UnregisterHotKey(hwnd, 1);
+    if (instance) CloseHandle(instance);
     return result;
 }

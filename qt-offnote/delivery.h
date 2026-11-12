@@ -7,7 +7,7 @@
 
 // Writes `text` to one destination. Returns false and fills `error` on failure. Never
 // logs the note text or the sidecar token.
-bool writeToConnection(const Connection &conn, const QString &text, QString *error);
+bool writeToConnection(const Connection &conn, const QString &text, QString *error, const QDateTime &created = QDateTime());
 
 // Exposed for tests; output matches what the Tauri client writes byte for byte.
 bool writeMarkdown(const QString &dir, const QString &text, const QDateTime &now, QString *error);

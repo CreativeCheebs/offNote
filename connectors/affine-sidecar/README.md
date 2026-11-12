@@ -88,9 +88,14 @@ gitignored precisely so a private host never ends up in the public repo).
 ```json
 {
   "connector": "affine_braindump",
-  "texts": ["note text"]
+  "texts": ["note text"],
+  "date": "2026-09-13"
 }
 ```
+
+The optional `date` selects the journal day in `YYYY-MM-DD` format. Offnote
+sends the note's local saved day so a retry goes to the original journal. Older
+clients may omit it and retain the connector's configured date or today's date.
 
 Returns `{ "ok": true, "pageId": "..." }` on a verified round-trip, or a
 4xx/5xx with `{ "ok": false, "error": "..." }`.

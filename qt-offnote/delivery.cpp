@@ -109,14 +109,14 @@ bool postJson(const QString &url, const QString &token, const QByteArray &body, 
     return true;
 }
 
-bool writeAffine(const Connection &conn, const QString &text, QString *error) {
+bool writeAffine(const Connection &conn, const QString &text, const QDate &date, QString *error) {
     if (conn.sidecarUrl.isEmpty()) { *error = QStringLiteral("connection '%1' missing 'sidecar_url'").arg(conn.name); return false; }
     if (conn.sidecarToken.isEmpty()) { *error = QStringLiteral("connection '%1' missing 'sidecar_token'").arg(conn.name); return false; }
     if (conn.sidecarConnector.isEmpty()) { *error = QStringLiteral("connection '%1' missing 'sidecar_connector'").arg(conn.name); return false; }
 
     QString base = conn.sidecarUrl;
     while (base.endsWith('/')) base.chop(1);
-    const QJsonObject payload{{"connector", conn.sidecarConnector}, {"texts", QJsonArray{text}}};
+    const QJsonObject payload{{"connector", conn.sidecarConnector}, {"texts", QJsonArray{text}}, {"date", date.toString("yyyy-MM-dd")}};
     int status = 0;
     QString response;
     if (!postJson(base + "/append", conn.sidecarToken, QJsonDocument(payload).toJson(QJsonDocument::Compact), &status, &response, error))
@@ -153,20 +153,21 @@ bool writeLogseq(const QString &dir, const QString &text, const QDateTime &now, 
     }
     QString body = text;
     body.replace('\n', "\n  ");  // keep continuation lines inside the same Logseq block
-    const QString line = "- " + now.toString("HH:mm") + " " + body + "\n";
+    const QString line = "- " + now.toString("HH:mm:ss") + " " + body + "\n";
     return appendUtf8(journals + "/" + now.toString("yyyy_MM_dd") + ".md", line.toUtf8(), error);
 }
 
-bool writeToConnection(const Connection &conn, const QString &text, QString *error) {
+bool writeToConnection(const Connection &conn, const QString &text, QString *error, const QDateTime &created) {
     QString ignored;
     if (!error) error = &ignored;
+    const QDateTime when = created.isValid() ? created.toLocalTime() : QDateTime::currentDateTime();
     if (conn.type == "markdown" || conn.type == "obsidian" || conn.type == "logseq") {
         if (conn.path.isEmpty()) { *error = QStringLiteral("connection '%1' missing 'path'").arg(conn.name); return false; }
         const QString dir = resolveDir(conn.path);
-        return conn.type == "logseq" ? writeLogseq(dir, text, QDateTime::currentDateTime(), error)
-                                     : writeMarkdown(dir, text, QDateTime::currentDateTime(), error);
+        return conn.type == "logseq" ? writeLogseq(dir, text, when, error)
+                                     : writeMarkdown(dir, text, when, error);
     }
-    if (conn.type == "affine") return writeAffine(conn, text, error);
+    if (conn.type == "affine") return writeAffine(conn, when.toString("yyyy-MM-dd HH:mm:ss") + "\n" + text, when.date(), error);
     *error = QStringLiteral("connection '%1' has unknown type '%2'").arg(conn.name, conn.type);
     return false;
 }
@@ -203,7 +204,7 @@ RetryResult retryPending() {
         for (const QString &name : targets) {
             QString why;
             const Connection *conn = config.find(name);
-            const bool ok = conn ? writeToConnection(*conn, row.data, &why)
+            const bool ok = conn ? writeToConnection(*conn, row.data, &why, QDateTime::fromString(row.createdAt, Qt::ISODate))
                                  : (why = QStringLiteral("routing points to connection '%1' which is not defined").arg(name), false);
             if (!ok) {
                 remaining << name;

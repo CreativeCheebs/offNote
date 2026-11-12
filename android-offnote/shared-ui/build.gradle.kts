@@ -6,6 +6,7 @@
 }
 
 kotlin {
+    jvmToolchain(17)
     androidTarget()
     jvm("desktop")
     sourceSets {

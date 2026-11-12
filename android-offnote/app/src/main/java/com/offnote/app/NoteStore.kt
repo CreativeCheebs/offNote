@@ -10,6 +10,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import android.content.Context
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Durable local outbox, field-for-field aligned with the shared schema in
@@ -37,6 +38,9 @@ interface NoteDao {
 
     @Query("SELECT * FROM notes WHERE processed = 0")
     suspend fun pending(): List<NoteEntity>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE processed = 0 AND error IS NOT NULL AND error != ''")
+    fun failedCount(): Flow<Int>
 
     @Query("SELECT * FROM notes ORDER BY id DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<NoteEntity>

@@ -18,9 +18,11 @@ class OutboxActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val failedCount = NoteDatabase.get(applicationContext).noteDao().failedCount()
         setContent {
+            val hasFailed by failedCount.collectAsState(initial = 0)
             OffnoteTheme {
-                OutboxScreen(rows, onRetry = {
+                OutboxScreen(rows, hasFailed = hasFailed > 0, onRetry = {
                     WorkManager.getInstance(applicationContext).enqueue(OneTimeWorkRequestBuilder<DeliveryWorker>().build())
                     lifecycleScope.launch { delay(1500); loadRows() }
                 }, onBack = { finish() })

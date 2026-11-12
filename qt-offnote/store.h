@@ -31,6 +31,7 @@ public:
     QList<NoteRow> pending();               // processed = 0
     QList<NoteRow> recent(int limit);       // newest first
     int pendingCount();
+    int failedCount();
     bool markProcessed(qint64 id, const QString &processedAt);
     bool markError(qint64 id, const QString &error);
     bool updateTargets(qint64 id, const QString &targets);

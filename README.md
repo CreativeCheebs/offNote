@@ -39,7 +39,7 @@ To build from source instead (about five minutes):
 3. Download this repository and double-click **`launch-qt.bat`**. It builds the
    app and starts it. (Quit Offnote before running it again, so it can rebuild.)
 
-Offnote appears as an icon in the system tray. Press `Alt+Space` to write a note.
+Offnote opens Settings and appears in the system tray. Opening its Start menu shortcut again brings Settings forward. Press `Alt+Space` to write a note.
 
 **Start with Windows:** right-click the tray icon, **Settings...**, **General**,
 tick "Start Offnote when I sign in to Windows", then **Save**.
@@ -55,10 +55,10 @@ tick "Start Offnote when I sign in to Windows", then **Save**.
 | See what was delivered or is waiting | Right-click the tray icon, **Outbox** |
 | Retry waiting notes now | Right-click the tray icon, **Retry pending now** |
 
-A green flash and "Saved to local outbox" confirm a save. The tray icon tooltip
-shows how many notes are still waiting to be delivered.
+A green flash and "Saved to local outbox" confirm a save. Hashtags are highlighted as you type. The tray icon tooltip
+shows how many notes are still waiting to be delivered. The retry action appears when a delivery has failed. Destination timestamps reflect when the note was saved, including after a retry.
 
-Run only one copy of Offnote at a time; two copies would fight over `Alt+Space`.
+Offnote keeps one running instance so the global shortcut remains available.
 
 ## Choosing where notes go (Settings)
 

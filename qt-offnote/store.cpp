@@ -107,6 +107,16 @@ int Store::pendingCount() {
     return count;
 }
 
+int Store::failedCount() {
+    sqlite3_stmt *stmt = nullptr;
+    int count = 0;
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM notes WHERE processed = 0 AND error IS NOT NULL AND error != ''", -1, &stmt, nullptr) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW)
+        count = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    return count;
+}
+
 bool Store::markProcessed(qint64 id, const QString &processedAt) {
     return run(db, "UPDATE notes SET processed = 1, processed_at = ?1, error = NULL WHERE id = ?2",
                {processedAt, QString::number(id)});

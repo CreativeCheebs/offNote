@@ -94,4 +94,5 @@ private:
     // Outbox page
     QTableWidget *outboxTable = nullptr;
     QLabel *outboxSummary = nullptr;
+    QPushButton *outboxRetry = nullptr;
 };

@@ -22,7 +22,7 @@ pushed the process from about 50 MB to about 390 MB in an earlier experiment.
 
 ## Tray menu
 
-New note, Outbox (shows how many notes are waiting), Settings..., Retry pending now,
+New note, Outbox (shows how many notes are waiting), Settings..., Retry pending now (when a delivery has failed),
 Reload config, Quit. The tooltip also shows the number of waiting notes.
 
 ## Routing and delivery
@@ -70,7 +70,7 @@ WinForms client's YamlDotNet and the Tauri client's serde_yaml.
 If `config.yaml` cannot be parsed, Settings refuses to open (saving would replace the
 file), notes are still saved, and the capture window says so.
 
-`OffnoteQt.exe --settings` opens the Settings window at launch.
+Launching Offnote opens Settings; launching it again brings Settings forward in the existing instance.
 
 ## Build and test
 
@@ -86,7 +86,7 @@ the AFFiNE request, run `python tests/sidecar_stub.py 8799 out.json` and set
 
 For a redistributable release, run `windeployqt` on the built app, include its
 yaml-cpp, SQLite, and MinGW runtime DLL dependencies, then build the per-user
-installer with `makensis /DVERSION=0.1.0 installer.nsi` from the repository root.
+installer with `makensis /DVERSION=0.2.0 installer.nsi` from the repository root.
 The installer never removes `%APPDATA%\QuickNote`.
 
 ## Running more than one client

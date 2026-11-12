@@ -843,6 +843,7 @@ QWidget *SettingsWindow::buildOutboxPage() {
     auto *refresh = makeButton("Refresh");
     refresh->setAccessibleName("Refresh outbox");
     auto *retry = makeButton("Retry pending now", "primary");
+    outboxRetry = retry;
     retry->setAccessibleName("Retry pending notes now");
     buttons->addWidget(outboxSummary, 1);
     buttons->addWidget(refresh);
@@ -864,6 +865,7 @@ void SettingsWindow::refreshOutbox() {
     if (!store.open(dbPath(), &error)) { setTone(outboxSummary, "error", error); return; }
     const QList<NoteRow> rows = store.recent(200);
     const int pending = store.pendingCount();
+    outboxRetry->setVisible(store.failedCount() > 0);
     outboxTable->setRowCount(rows.size());
     for (int i = 0; i < rows.size(); ++i) {
         const NoteRow &r = rows[i];
