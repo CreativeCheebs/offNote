@@ -1,10 +1,11 @@
-﻿# Offnote engineering rules
+# Offnote engineering rules
 
 Offnote captures notes on desktop and Android, writes each note to a durable local outbox, then routes by `#tag` to markdown or an AFFiNE sidecar. Read `README.md` and the affected module before editing.
 
 ## Architecture
 
 - Qt 6 Widgets (`qt-offnote/`) is the only desktop client. Keep its `config.yaml` format and `quicknote.db` schema stable so existing user data keeps working; the Android app uses the same config shape.
+- Before Android work, read `Android/AGENTS.md`, `Android/CLAUDE.md`, and `Android/PROJECT-STATUS.md`; build from `Android/` with `gradlew.bat`.
 - Keep Android platform APIs in Android code: Room, WorkManager, notifications, foreground service, encrypted preferences, and lockscreen activity.
 - Keep desktop platform APIs (Win32 hotkey, WinHTTP, registry) in `qt-offnote/`.
 - Do not replace Room or desktop SQLite without a tested migration preserving queued and failed notes.
@@ -16,3 +17,11 @@ Offnote captures notes on desktop and Android, writes each note to a durable loc
 - Test pure logic at the common/JVM layer where possible. Run affected Android Gradle tasks, desktop checks, and connector checks only when relevant. Inspect scripts before invoking anything that contacts a live sidecar.
 - Android builds require an SDK; device behavior requires a device or emulator. Do not claim an iOS, desktop visual, or device check without running it.
 - Review diffs for unrelated edits, generated files, secrets, and behavior or data migration gaps. Update `README.md` when setup or behavior changes.
+
+## Workspace guidance for both agents
+
+Follow root `AGENTS.md` for the combined layout, model routing, source sync,
+and authorization rules. Read `PROJECT-STATUS.md` for handoff. Android-specific
+skills are included in the root skill catalogs; nested Android instructions
+still apply. Do not copy `.claude/settings.local.json` between workspaces.
+Read `docs/SIDECAR-DEPLOYMENT.md` before Linux source sync or deployment.

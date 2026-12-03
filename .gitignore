@@ -39,3 +39,14 @@ android-offnote/app/src/debug/res/xml/network_security_config.xml
 *.sw?
 
 .claude/settings.local.json
+Android/.claude/settings.local.json
+
+# Local Linux control tools, shared ship token, and remote source snapshots
+/tools/
+
+# Local agent orchestration state
+.omc/
+
+# Local web build outputs
+web/offnote-web
+web/offnote-web.exe

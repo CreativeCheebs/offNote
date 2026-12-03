@@ -1,0 +1,61 @@
+{{define "noteslist"}}
+{{if .Notes}}
+{{$headers := ne $.Filter.Mode "semantic"}}
+<div class="notelist">
+  {{$prev := ""}}
+  {{range .Notes}}
+  {{$d := ""}}{{if $headers}}{{$d = dayLabel .CreatedAt}}{{end}}
+  {{if and $d (ne $d $prev)}}<h2 class="dayhead">{{$d}}</h2>{{end}}{{$prev = $d}}
+  <article class="note{{if .Pinned}} pinned{{end}}" id="note-{{.ID}}">
+    <p class="notebody">{{.Body}}</p>
+    {{if or .Tags .AutoTags}}
+    <div class="notechips">
+      {{range .Tags}}<span class="chip">#{{.}}</span>{{end}}
+      {{range .AutoTags}}<span class="chip auto" title="Suggested automatically" aria-label="Suggested tag {{.}}">#{{.}}</span>{{end}}
+    </div>
+    {{end}}
+    <div class="notefoot">
+      <div class="notemeta">
+        {{if .Pinned}}<span class="pinflag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3"/></svg>Pinned</span>{{end}}
+        <time datetime="{{.CreatedAt}}">{{if $d}}{{clock .CreatedAt}}{{else}}{{.CreatedAt}}{{end}}</time>
+        {{if .Location}}<span class="loc">📍 {{.Location}}</span>{{end}}
+        {{if .Archived}}<span class="archflag">Archived</span>{{end}}
+      </div>
+      <div class="noteactions">
+        <button class="chipbtn" type="button" data-copy="{{.ID}}" aria-label="Copy this note">Copy</button>
+        {{if .Pinned}}
+        <form action="/notes/{{.ID}}/unpin" method="post"><button class="chipbtn" type="submit">Unpin</button></form>
+        {{else if not .Archived}}
+        <form action="/notes/{{.ID}}/pin" method="post"><button class="chipbtn" type="submit">Pin</button></form>
+        {{end}}
+        {{if .Archived}}
+        <form action="/notes/{{.ID}}/unarchive" method="post"><button class="chipbtn" type="submit">Unarchive</button></form>
+        {{else}}
+        <form action="/notes/{{.ID}}/archive" method="post"><button class="chipbtn" type="submit">Archive</button></form>
+        {{end}}
+      </div>
+    </div>
+  </article>
+  {{end}}
+</div>
+<p class="paging">{{len .Notes}} of {{.Total}} notes
+  {{if .HasMore}}<a class="btn ghost" href="?{{queryKeep .Filter}}{{if queryKeep .Filter}}&{{end}}offset={{add .Filter.Offset .Filter.Limit}}">Show {{.Filter.Limit}} more</a>{{end}}
+</p>
+{{else}}
+<div class="empty">
+  <div class="emptyicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8zm2 16H8v-2h8zm0-4H8v-2h8zm-3-5V3.5L18.5 9z"/></svg></div>
+  {{if .Filter.Query}}
+  <h2>No match for “{{.Filter.Query}}”</h2>
+  <p>Try fewer words, or clear filters.</p>
+  <a class="btn ghost" href="/">Clear filters</a>
+  {{else if or .Filter.Tags .Filter.Date .Filter.Near .Filter.Untagged .ViewName}}
+  <h2>Nothing matches these filters</h2>
+  <p>Remove one above to widen it.</p>
+  <a class="btn ghost" href="/">Clear all</a>
+  {{else}}
+  <h2>Your timeline is empty</h2>
+  <p>Write your first note above. A #tag files it.</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}

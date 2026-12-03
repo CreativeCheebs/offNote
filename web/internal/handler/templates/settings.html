@@ -1,0 +1,51 @@
+{{template "head" .}}
+{{template "header" .}}
+<main class="wrap narrow" id="main">
+  <h1>Settings</h1>
+  <nav class="phonelinks" aria-label="Pages"><a href="/">Notes</a><a href="/map">Map</a><a href="/about">About</a></nav>
+  {{if .Saved}}<p class="saved" role="status">✓ Saved</p>{{end}}
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  <section class="group" aria-labelledby="g-appearance">
+    <h2 class="section" id="g-appearance">Appearance</h2>
+    <form class="settingsform" action="/settings" method="post">
+      <input type="hidden" name="page_size" value="{{.PageSize}}">
+      {{if eq .AutoTag "1"}}<input type="hidden" name="auto_tag" value="1">{{end}}
+      <input type="hidden" name="embed_url" value="{{.EmbedURL}}">
+      <input type="hidden" name="embed_model" value="{{.EmbedModel}}">
+      <div class="modeseg" role="radiogroup" aria-label="Theme">
+        <label><input type="radio" name="theme" value="system" {{if eq .Theme "system"}}checked{{end}}> System</label>
+        <label><input type="radio" name="theme" value="light" {{if eq .Theme "light"}}checked{{end}}> Light</label>
+        <label><input type="radio" name="theme" value="dark" {{if eq .Theme "dark"}}checked{{end}}> Dark</label>
+      </div>
+      <button class="btn" type="submit">Save</button>
+    </form>
+  </section>
+  <section class="group" aria-labelledby="g-account">
+    <h2 class="section" id="g-account">Account</h2>
+    <p class="lede">Signed in as {{.User.Username}}</p>
+    <div class="btnrow">
+      <form action="/logout" method="post"><button class="btn ghost" type="submit">Sign out</button></form>
+      <form action="/logout-all" method="post"><button class="btn ghost" type="submit">Sign out everywhere</button></form>
+    </div>
+  </section>
+  <section class="group" aria-labelledby="g-data">
+    <h2 class="section" id="g-data">Your data</h2>
+    <a class="btn ghost" href="/export">Download all notes</a>
+  </section>
+  <details class="group advanced-settings">
+    <summary>Search setup</summary>
+    <p class="lede">Meaning search needs an OpenAI-compatible embeddings endpoint. Without one, search uses words only.</p>
+    {{if .Indexing}}<p class="saved">Indexing past notes in the background.</p>{{end}}
+    <form class="settingsform" action="/settings" method="post">
+      <label>Notes per page<select name="page_size"><option value="10" {{if eq .PageSize "10"}}selected{{end}}>10</option><option value="20" {{if eq .PageSize "20"}}selected{{end}}>20</option><option value="50" {{if eq .PageSize "50"}}selected{{end}}>50</option></select></label>
+      <label class="checkline"><input type="checkbox" name="auto_tag" value="1" {{if eq .AutoTag "1"}}checked{{end}}> Suggest tags from note text</label>
+      <label>Embeddings base URL<input type="url" name="embed_url" value="{{.EmbedURL}}" placeholder="http://localhost:11434/v1"></label>
+      <label>Model<input type="text" name="embed_model" value="{{.EmbedModel}}" placeholder="nomic-embed-text"></label>
+      <button class="btn" type="submit">Save search setup</button>
+    </form>
+    {{if or .EmbedURL .EmbedModel}}
+    <form action="/settings/reindex" method="post"><p class="lede">{{.Missing}} notes still need vectors.</p><button class="btn ghost" type="submit">Index past notes</button></form>
+    {{end}}
+  </details>
+</main>
+{{template "foot" .}}

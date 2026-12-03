@@ -1,9 +1,14 @@
 #include "settingswindow.h"
 
 #include "delivery.h"
+#include "qrlogin.h"
 #include "router.h"
+#include "secstore.h"
 #include "shortcut.h"
 #include "store.h"
+#include "sync.h"
+#include "version.h"
+#include "qr/qrcodegen.hpp"
 
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -17,7 +22,9 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QKeyEvent>
+#include <QPixmap>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -30,6 +37,7 @@
 #include <QStyle>
 #include <QTableWidget>
 #include <QThreadPool>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -85,6 +93,7 @@ const char kStyle[] =
     "QLabel[tone=\"error\"] { color: #ff8a7a; }"
     "QLabel[tone=\"ok\"] { color: #5ae08a; }"
     "QLabel[tone=\"muted\"] { color: #8d94a7; }"
+    "QLabel[tone=\"warn\"] { color: #f2c46d; }"
     "QListWidget#nav { background: #101218; border: none; border-right: 1px solid #262a35; padding-top: 8px; outline: 0; }"
     "QListWidget#nav::item { padding: 10px 18px; color: #aab1c5; border-left: 3px solid transparent; }"
     "QListWidget#nav::item:selected { background: #1b1e27; color: #ffffff; border-left: 3px solid #8ba0f4; }"
@@ -180,7 +189,7 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     nav->setFixedWidth(170);
     nav->setAccessibleName("Settings sections");
     nav->setFocusPolicy(Qt::TabFocus);
-    for (const char *name : {"Connections", "Routing", "Shortcuts", "General", "Outbox"}) nav->addItem(name);
+    for (const char *name : {"Connections", "Routing", "Shortcuts", "General", "Sync", "Phone login", "Outbox", "About"}) nav->addItem(name);
     body->addWidget(nav);
 
     stack = new QStackedWidget();
@@ -189,7 +198,10 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     stack->addWidget(buildRoutingPage());
     stack->addWidget(buildShortcutsPage());
     stack->addWidget(buildGeneralPage());
+    stack->addWidget(buildSyncPage());
+    stack->addWidget(buildPhoneLoginPage());
     stack->addWidget(buildOutboxPage());
+    stack->addWidget(buildAboutPage());
     body->addWidget(stack, 1);
     outer->addLayout(body, 1);
 
@@ -217,7 +229,12 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
 
     connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     connect(nav, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (row == Outbox) refreshOutbox();
+        hideQrCode();  // never left on screen behind another page
+        if (row == Outbox) { outboxLimit = 20; refreshOutbox(); }
+        if (row == Sync) {
+            syncUrlEdit->setText(draft.serverUrl);
+            refreshSyncPage();
+        }
     });
     connect(saveButton, &QPushButton::clicked, this, [this] { save(); });
     connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
@@ -227,6 +244,11 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     rebuildRouting();
     refreshConnectionState();
     saveButton->setEnabled(false);
+    const QString blocker = configSaveBlocker(draft);
+    if (!blocker.isEmpty()) {
+        setTone(errorLabel, "error", blocker);
+        errorLabel->show();
+    }
 }
 
 // Ctrl+S saves and Esc closes, like most settings dialogs.
@@ -248,6 +270,7 @@ void SettingsWindow::markDirty() {
     saveButton->setEnabled(true);
     setWindowTitle("Offnote Settings (unsaved changes)");
     setTone(statusLabel, "muted", "");
+    if (qrHideTimer && qrHideTimer->isActive()) hideQrCode("Settings changed, so the code was hidden. Save, then show it again.");
 }
 
 void SettingsWindow::closeEvent(QCloseEvent *event) {
@@ -256,10 +279,18 @@ void SettingsWindow::closeEvent(QCloseEvent *event) {
                                                   QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
         if (answer != QMessageBox::Discard) { event->ignore(); return; }
     }
+    hideQrCode();
     event->accept();
 }
 
 void SettingsWindow::save() {
+    const QString blocker = configSaveBlocker(draft);
+    if (!blocker.isEmpty()) {
+        setTone(errorLabel, "error", blocker);
+        errorLabel->show();
+        setTone(statusLabel, "muted", "Not saved.");
+        return;
+    }
     const QStringList errors = validateConfig(draft);
     if (!errors.isEmpty()) {
         setTone(errorLabel, "error", errors.join("\n"));
@@ -371,6 +402,12 @@ QWidget *SettingsWindow::buildConnectionsPage() {
     connError->setWordWrap(true);
     connError->setProperty("tone", "error");
     formRoot->addWidget(connError);
+    urlWarning = new QLabel();
+    urlWarning->setWordWrap(true);
+    urlWarning->setProperty("tone", "warn");
+    urlWarning->setAccessibleName("Sidecar URL warning");
+    urlWarning->hide();
+    formRoot->addWidget(urlWarning);
 
     auto *actions = new QHBoxLayout();
     testButton = makeButton("Send test note");
@@ -533,6 +570,13 @@ void SettingsWindow::refreshConnectionState() {
     QString why = validateConnection(c);
     if (why.isEmpty() && duplicate[row]) why = "uses a name another connection already has";
     setTone(connError, "error", why.isEmpty() ? QString() : "This connection " + why + ".");
+    // Non-blocking: plain http is fine on this PC, a home network or a tailnet, but not beyond.
+    const bool insecure = affine && isInsecureRemoteUrl(c.sidecarUrl);
+    setTone(urlWarning, "warn", insecure ? QStringLiteral("Warning: this http:// address is not on this PC, a private "
+                                                          "network or a Tailscale tailnet, so the token and your notes "
+                                                          "would travel unencrypted. Use https:// if you can.")
+                                         : QString());
+    urlWarning->setVisible(insecure);
     testButton->setEnabled(!testing && why.isEmpty());
 }
 
@@ -806,13 +850,265 @@ QWidget *SettingsWindow::buildGeneralPage() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(dataDir()));
     });
 
-    auto *note = new QLabel("The Tauri and WinForms clients share this folder. Run only one client at a time so a "
-                            "queued note is never delivered twice.");
+    auto *note = new QLabel("Offnote keeps one running instance, so a queued note is never delivered twice. "
+                            "Uninstalling leaves this folder in place.");
     note->setProperty("tone", "muted");
     note->setWordWrap(true);
     root->addWidget(note);
     root->addStretch(1);
     return page;
+}
+
+// --------------------------------------------------------------------- Sync
+
+// The hub this PC syncs notes with, plus the sign-in that mints this PC's
+// device token. The URL is a normal saved setting; the token is sealed in
+// the OS credential store and never appears here, in config.yaml, or in QR.
+QWidget *SettingsWindow::buildSyncPage() {
+    auto *page = new QWidget();
+    auto *root = new QVBoxLayout(page);
+    root->setContentsMargins(24, 20, 24, 16);
+    root->setSpacing(14);
+    root->addWidget(heading("Sync", "Keep this PC's notes in step with your phones through the web hub. "
+                                    "Text notes push up after saving; new notes from your phones arrive on the next sweep."));
+
+    auto *form = new QFormLayout();
+    syncUrlEdit = new QLineEdit(draft.serverUrl);
+    syncUrlEdit->setAccessibleName("Sync server URL");
+    syncUrlEdit->setPlaceholderText("http://192.168.0.8:8091");
+    form->addRow("Server URL", syncUrlEdit);
+    connect(syncUrlEdit, &QLineEdit::textChanged, this, [this](const QString &text) {
+        draft.serverUrl = text.trimmed();
+        markDirty();
+    });
+    root->addLayout(form);
+
+    syncUserEdit = new QLineEdit();
+    syncUserEdit->setAccessibleName("Sync username");
+    syncUserEdit->setPlaceholderText("Username");
+    root->addWidget(syncUserEdit);
+    syncPassEdit = new QLineEdit();
+    syncPassEdit->setAccessibleName("Sync password");
+    syncPassEdit->setPlaceholderText("Password (used once to sign in, never stored)");
+    syncPassEdit->setEchoMode(QLineEdit::Password);
+    root->addWidget(syncPassEdit);
+
+    syncStatus = new QLabel();
+    syncStatus->setWordWrap(true);
+    syncStatus->setProperty("tone", "muted");
+    root->addWidget(syncStatus);
+
+    syncButton = makeButton("Sign in and sync", "primary");
+    syncButton->setAccessibleName("Sign in to sync");
+    auto *row = new QHBoxLayout();
+    row->addWidget(syncButton);
+    row->addStretch(1);
+    root->addLayout(row);
+    root->addStretch(1);
+
+    connect(syncButton, &QPushButton::clicked, this, [this] {
+        if (!loadSyncToken().isEmpty()) {
+            clearSyncToken();
+            syncPassEdit->clear();
+            refreshSyncPage();
+            setTone(syncStatus, "muted", "Signed out on this PC. Notes already synced stay on the server.");
+            return;
+        }
+        const QString serverUrl = syncUrlEdit->text().trimmed();
+        const QString username = syncUserEdit->text().trimmed();
+        const QString password = syncPassEdit->text();
+        if (serverUrl.isEmpty() || username.isEmpty() || password.isEmpty()) {
+            setTone(syncStatus, "error", "Enter the server URL, username and password first.");
+            return;
+        }
+        if (dirty) {
+            setTone(syncStatus, "error", "You have unsaved changes. Save them first, then sign in.");
+            return;
+        }
+        syncButton->setEnabled(false);
+        setTone(syncStatus, "muted", "Signing in\u2026");
+        QPointer<SettingsWindow> guard(this);
+        QThreadPool::globalInstance()->start([guard, serverUrl, username, password] {
+            QString token, error;
+            bool ok = loginAndMintToken(serverUrl, username, password, QStringLiteral("windows"), &token, &error);
+            if (ok) ok = bindSyncAccount(serverUrl, token, &error);
+            if (ok) {
+                QString saveError;
+                if (!saveSyncToken(token, &saveError)) {
+                    ok = false;
+                    error = saveError;
+                }
+            }
+            QMetaObject::invokeMethod(qApp, [guard, ok, error] {
+                if (!guard) return;
+                guard->syncButton->setEnabled(true);
+                guard->syncPassEdit->clear();
+                if (ok) {
+                    guard->refreshSyncPage();
+                    setTone(guard->syncStatus, "ok", "Signed in. This PC will sync on the next sweep.");
+                } else {
+                    setTone(guard->syncStatus, "error", error);
+                }
+            }, Qt::QueuedConnection);
+        });
+    });
+    return page;
+}
+
+void SettingsWindow::refreshSyncPage() {
+    if (!syncStatus) return;
+    const QString token = loadSyncToken();
+    syncUserEdit->setText(QString());
+    syncPassEdit->clear();
+    if (token.isEmpty()) {
+        syncButton->setText("Sign in and sync");
+        syncButton->setAccessibleName("Sign in to sync");
+        setTone(syncStatus, "muted", "Not signed in. Notes stay on this PC only.");
+    } else {
+        syncButton->setText("Sign out");
+        syncButton->setAccessibleName("Sign out of sync");
+        setTone(syncStatus, "ok", "Signed in. Text notes sync both ways.");
+    }
+}
+
+// ---------------------------------------------------------------- Phone login
+
+QWidget *SettingsWindow::buildPhoneLoginPage() {
+    auto *page = new QWidget();
+    auto *root = new QVBoxLayout(page);
+    root->setContentsMargins(24, 20, 24, 16);
+    root->setSpacing(14);
+    root->addWidget(heading("Phone login", "Scan a code with the Offnote app on your phone to copy these settings over."));
+
+    auto *warn = new QLabel("Anyone who scans this code gets your connections, including sidecar tokens. "
+                            "Your sync pairing code also travels in it when this PC is signed in; it is single-use and "
+                            "dies in 10 minutes. The transcription API key never does. Only scan it with your own phone. "
+                            "The code hides itself after 60 seconds.");
+    warn->setProperty("tone", "error");
+    warn->setWordWrap(true);
+    root->addWidget(warn);
+
+    qrImage = new QLabel();
+    qrImage->setAccessibleName("Login QR code");
+    qrImage->setAlignment(Qt::AlignCenter);
+    qrImage->setMinimumSize(300, 300);
+    root->addWidget(qrImage, 0, Qt::AlignHCenter);
+
+    qrStatus = new QLabel();
+    qrStatus->setWordWrap(true);
+    qrStatus->setAlignment(Qt::AlignCenter);
+    qrStatus->setProperty("tone", "muted");
+    root->addWidget(qrStatus);
+
+    auto *row = new QHBoxLayout();
+    row->addStretch(1);
+    qrShow = makeButton("Show QR code", "primary");
+    qrShow->setAccessibleName("Show login QR code");
+    row->addWidget(qrShow);
+    row->addStretch(1);
+    root->addLayout(row);
+    root->addStretch(1);
+
+    qrHideTimer = new QTimer(this);
+    qrHideTimer->setSingleShot(true);
+    qrHideTimer->setInterval(60000);
+    connect(qrHideTimer, &QTimer::timeout, this, [this] { hideQrCode("The code was hidden after 60 seconds."); });
+    connect(qrShow, &QPushButton::clicked, this, [this] {
+        if (qrHideTimer->isActive()) hideQrCode();
+        else showQrCode();
+    });
+    hideQrCode();
+    return page;
+}
+
+// The page starts with no code: it is only drawn after "Show QR code", and is cleared again
+// after 60 seconds, on leaving the page, or when the window closes.
+void SettingsWindow::hideQrCode(const QString &why) {
+    if (!qrImage) return;
+    qrHideTimer->stop();
+    qrImage->clear();
+    qrShow->setText("Show QR code");
+    qrShow->setAccessibleName("Show login QR code");
+    setTone(qrStatus, "muted", why.isEmpty() ? QStringLiteral("Press Show QR code when your phone is ready to scan.") : why);
+}
+
+void SettingsWindow::renderQrPayload(const QString &payload, const QString &doneMessage) {
+    if (!qrImage) return;
+    if (payload.size() > qrlogin::kMaxPayloadChars) {
+        hideQrCode();
+        setTone(qrStatus, "error", "These settings are too large for a QR code. Remove a connection and try again.");
+        return;
+    }
+    // MEDIUM error correction still reads when part of the window is covered.
+    try {
+        const qrcodegen::QrCode qr =
+            qrcodegen::QrCode::encodeText(payload.toUtf8().constData(), qrcodegen::QrCode::Ecc::MEDIUM);
+        const int border = 4;
+        const int side = qr.getSize() + border * 2;
+        QImage small(side, side, QImage::Format_RGB32);
+        small.fill(0xffffff);
+        for (int y = 0; y < qr.getSize(); y++)
+            for (int x = 0; x < qr.getSize(); x++)
+                if (qr.getModule(x, y)) small.setPixel(x + border, y + border, 0x000000);
+        const int want = 300;
+        qrImage->setPixmap(QPixmap::fromImage(small.scaled(want, want, Qt::KeepAspectRatio, Qt::FastTransformation)));
+        qrShow->setText("Hide QR code");
+        qrShow->setAccessibleName("Hide login QR code");
+        qrHideTimer->start();
+        setTone(qrStatus, "muted", doneMessage);
+    } catch (const std::exception &) {
+        hideQrCode();
+        setTone(qrStatus, "error", "The QR code could not be made. Remove a connection and try again.");
+    }
+}
+
+void SettingsWindow::showQrCode() {
+    if (!qrImage) return;
+    // The code must match config.yaml on disk, so unsaved edits are never encoded.
+    if (dirty) {
+        hideQrCode();
+        setTone(qrStatus, "error", "You have unsaved changes. Save them first, then show the code.");
+        return;
+    }
+    const QStringList errors = validateConfig(draft);
+    if (!errors.isEmpty()) {
+        hideQrCode();
+        setTone(qrStatus, "error", "Fix the settings first (" + errors.first() + "), then show the code.");
+        return;
+    }
+    const QString token = loadSyncToken();
+    if (token.isEmpty() || draft.serverUrl.trimmed().isEmpty()) {
+        // Not signed in: plain config handoff, no sync pairing.
+        renderQrPayload(qrlogin::buildPayload(draft),
+                        "On your phone: Offnote Settings, Scan QR, then Save. Folder paths of this PC are "
+                        "left out. The code hides itself in 60 seconds.");
+        return;
+    }
+    // Signed in: mint a single-use pairing code so the phone gets its own
+    // device token, then show the v2 envelope.
+    if (qrBusy) return;
+    qrBusy = true;
+    qrShow->setEnabled(false);
+    setTone(qrStatus, "muted", "Making a one-time pairing code\u2026");
+    QPointer<SettingsWindow> guard(this);
+    const QString serverUrl = draft.serverUrl.trimmed();
+    QThreadPool::globalInstance()->start([guard, serverUrl, token] {
+        QString code, error;
+        const bool ok = requestPairingCode(serverUrl, token, &code, &error);
+        QMetaObject::invokeMethod(qApp, [guard, ok, code, error, serverUrl] {
+            if (!guard) return;
+            guard->qrBusy = false;
+            guard->qrShow->setEnabled(true);
+            if (!ok) {
+                guard->hideQrCode();
+                setTone(guard->qrStatus, "error", error);
+                return;
+            }
+            guard->renderQrPayload(qrlogin::buildPayloadV2(serverUrl, code, guard->draft),
+                                   "On your phone: Offnote Settings, Scan QR, then Save. This code pairs sync too "
+                                   "and dies in 10 minutes. The code hides itself in 60 seconds.");
+        }, Qt::QueuedConnection);
+    });
 }
 
 // --------------------------------------------------------------------- Outbox
@@ -840,17 +1136,27 @@ QWidget *SettingsWindow::buildOutboxPage() {
     outboxTable->horizontalHeader()->setStretchLastSection(true);
 
     auto *buttons = new QHBoxLayout();
+    auto *more = makeButton("Load 20 more");
+    more->setAccessibleName("Load 20 more notes");
+    outboxMore = more;
+    auto *all = makeButton("Load all");
+    all->setAccessibleName("Load all notes");
+    outboxAll = all;
     auto *refresh = makeButton("Refresh");
     refresh->setAccessibleName("Refresh outbox");
     auto *retry = makeButton("Retry pending now", "primary");
     outboxRetry = retry;
     retry->setAccessibleName("Retry pending notes now");
     buttons->addWidget(outboxSummary, 1);
+    buttons->addWidget(more);
+    buttons->addWidget(all);
     buttons->addWidget(refresh);
     buttons->addWidget(retry);
 
     root->addWidget(outboxTable, 1);
     root->addLayout(buttons);
+    connect(more, &QPushButton::clicked, this, [this] { outboxLimit += 20; refreshOutbox(); });
+    connect(all, &QPushButton::clicked, this, [this] { outboxLimit = -1; refreshOutbox(); });
     connect(refresh, &QPushButton::clicked, this, [this] { refreshOutbox(); });
     connect(retry, &QPushButton::clicked, this, [this] {
         if (retryNow) retryNow();
@@ -863,10 +1169,18 @@ void SettingsWindow::refreshOutbox() {
     Store store;
     QString error;
     if (!store.open(dbPath(), &error)) { setTone(outboxSummary, "error", error); return; }
-    const QList<NoteRow> rows = store.recent(200);
+    const int total = store.totalCount();
+    // A growing limit keeps the page fast on big databases; -1 loads everything.
+    // A limit past the end simply returns what exists, so no clamping is needed.
+    const QList<NoteRow> rows = store.recent(outboxLimit);
     const int pending = store.pendingCount();
     outboxRetry->setVisible(store.failedCount() > 0);
-    outboxTable->setRowCount(rows.size());
+    const int shown = rows.size();
+    const bool hasMore = shown < total;
+    outboxMore->setVisible(hasMore);
+    outboxAll->setVisible(hasMore);
+    if (hasMore) outboxAll->setText(QStringLiteral("Load all (%1)").arg(total));
+    outboxTable->setRowCount(shown);
     for (int i = 0; i < rows.size(); ++i) {
         const NoteRow &r = rows[i];
         const QDateTime when = QDateTime::fromString(r.createdAt, Qt::ISODate).toLocalTime();
@@ -884,8 +1198,49 @@ void SettingsWindow::refreshOutbox() {
         outboxTable->setItem(i, 2, dest);
         outboxTable->setItem(i, 3, note);
     }
+    const QString scope = hasMore ? QStringLiteral(" Showing the latest %1 of %2.").arg(shown).arg(total)
+                                        : QStringLiteral(" Showing %1.").arg(shown);
     setTone(outboxSummary, pending ? "error" : "muted",
-            pending ? QStringLiteral("%1 note(s) waiting for delivery").arg(pending)
+            pending ? QStringLiteral("%1 note(s) waiting for delivery.").arg(pending) + scope
                     : rows.isEmpty() ? QStringLiteral("No notes yet. Saved notes appear here.")
-                                     : QStringLiteral("Everything delivered. Showing the latest %1.").arg(rows.size()));
+                                     : QStringLiteral("Everything delivered.") + scope);
+    if (!store.readOnlyReason().isEmpty()) setTone(outboxSummary, "error", store.readOnlyReason());
+}
+
+// ---------------------------------------------------------------------- About
+
+QWidget *SettingsWindow::buildAboutPage() {
+    auto *page = new QWidget();
+    auto *root = new QVBoxLayout(page);
+    root->setContentsMargins(24, 20, 24, 16);
+    root->setSpacing(14);
+    root->addWidget(heading("About", "Version, license and the decisions still open."));
+
+    auto addText = [root](const QString &text, const char *tone, const QString &accessibleName) {
+        auto *label = new QLabel(text);
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        if (tone) label->setProperty("tone", tone);
+        label->setAccessibleName(accessibleName);
+        root->addWidget(label);
+        return label;
+    };
+    QLabel *name = addText(QStringLiteral("Offnote %1").arg(OFFNOTE_VERSION), nullptr, "App name and version");
+    name->setStyleSheet("font-size: 15px; font-weight: 600;");
+    addText("License: Apache-2.0", "muted", "License");
+    addText("Notes stay on this device until sent to destinations you set up. Not a medical device.", nullptr, "Privacy");
+
+    QLabel *open = addText("Open decisions", nullptr, "Open decisions heading");
+    open->setStyleSheet("font-weight: 600; margin-top: 8px;");
+    addText("- Name: keep \"Offnote\" or rename before store listings?\n"
+            "- Delivered notes: keep 30 days, 90 days, or until you prune?\n"
+            "- Encryption at rest: before or after public launch?\n"
+            "- Voice transcription: default off; which provider to recommend?\n"
+            "- Reminders when travelling: keep local clock time or original moment?\n"
+            "- Phone-login QR: include the transcription API key, or re-enter it on the phone?",
+            nullptr, "Open decisions");
+    addText("See DECISIONS.md in the repository.", "muted", "Where decisions are recorded");
+    root->addStretch(1);
+    return page;
 }

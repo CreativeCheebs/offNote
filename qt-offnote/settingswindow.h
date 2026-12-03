@@ -13,15 +13,17 @@ class QListWidget;
 class QPushButton;
 class QStackedWidget;
 class QTableWidget;
+class QTimer;
 class QVBoxLayout;
 class QFormLayout;
 class ShortcutEdit;
 
-// The Settings window: connections, tag routing, shortcuts, general options and the outbox.
+// The Settings window: connections, tag routing, shortcuts, general options, phone login,
+// the outbox and About.
 // Edits go into a working copy and are only written to config.yaml on Save.
 class SettingsWindow : public QWidget {
 public:
-    enum Page { Connections, Routing, Shortcuts, General, Outbox };
+    enum Page { Connections, Routing, Shortcuts, General, Sync, PhoneLogin, Outbox, About };  // also the nav row
 
     // `applied` runs after config.yaml is saved and returns a warning (empty if all is well),
     // e.g. when the new global hotkey could not be registered. `retryNow` kicks delivery.
@@ -38,7 +40,12 @@ private:
     QWidget *buildRoutingPage();
     QWidget *buildShortcutsPage();
     QWidget *buildGeneralPage();
+    QWidget *buildSyncPage();
+    QWidget *buildPhoneLoginPage();
     QWidget *buildOutboxPage();
+    QWidget *buildAboutPage();
+    void showQrCode();
+    void hideQrCode(const QString &why = QString());
 
     void markDirty();
     void save();
@@ -77,6 +84,7 @@ private:
     QLineEdit *tokenEdit = nullptr;
     QLineEdit *connectorEdit = nullptr;
     QLabel *connError = nullptr;
+    QLabel *urlWarning = nullptr;
     QLabel *testResult = nullptr;
     QPushButton *testButton = nullptr;
 
@@ -91,8 +99,28 @@ private:
     ShortcutEdit *saveEdit = nullptr;
     QLabel *shortcutError = nullptr;
 
+    // Phone login page
+    QLabel *qrImage = nullptr;
+    QLabel *qrStatus = nullptr;
+    QPushButton *qrShow = nullptr;
+    QTimer *qrHideTimer = nullptr;
+    bool qrBusy = false;
+
+    // Sync page (server URL is a saved setting; the token lives sealed in
+    // the OS credential store and never touches config.yaml or the QR code)
+    QLineEdit *syncUrlEdit = nullptr;
+    QLineEdit *syncUserEdit = nullptr;
+    QLineEdit *syncPassEdit = nullptr;
+    QLabel *syncStatus = nullptr;
+    QPushButton *syncButton = nullptr;
+    void refreshSyncPage();
+    void renderQrPayload(const QString &payload, const QString &doneMessage);
+
     // Outbox page
     QTableWidget *outboxTable = nullptr;
     QLabel *outboxSummary = nullptr;
     QPushButton *outboxRetry = nullptr;
+    QPushButton *outboxMore = nullptr;
+    QPushButton *outboxAll = nullptr;
+    int outboxLimit = 20;  // rows shown; grows by 20 with "Load 20 more" until it covers the table
 };

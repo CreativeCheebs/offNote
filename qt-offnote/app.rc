@@ -1,1 +1,29 @@
+#include <winver.h>
+#include "version.h"
+
 IDI_ICON1 ICON "icons/icon.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION OFFNOTE_VERSION_MAJOR,OFFNOTE_VERSION_MINOR,OFFNOTE_VERSION_PATCH,0
+PRODUCTVERSION OFFNOTE_VERSION_MAJOR,OFFNOTE_VERSION_MINOR,OFFNOTE_VERSION_PATCH,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Offnote"
+            VALUE "FileDescription", "Offnote"
+            VALUE "FileVersion", OFFNOTE_VERSION
+            VALUE "LegalCopyright", "Apache-2.0"
+            VALUE "OriginalFilename", "OffnoteQt.exe"
+            VALUE "ProductName", "Offnote"
+            VALUE "ProductVersion", OFFNOTE_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

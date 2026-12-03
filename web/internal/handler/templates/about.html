@@ -1,0 +1,25 @@
+{{template "head" .}}
+{{template "header" .}}
+<main class="wrap narrow" id="main">
+  <h1>About Offnote web</h1>
+  <p class="lede">Quick-capture notes, kept on your own server. Version <strong>{{.Version}}</strong> — semantic versioning: new features bump the minor, fixes the patch.</p>
+  <h2>What it is</h2>
+  <p class="lede">One inbox for thoughts that sync in from your devices: read, filter, search by words or by meaning, pin what matters, archive what is done. No streaks, no badges, no overdue counters — a bad week is not evidence of failure. You can capture notes here or in the apps, and they sync. Pins, archive and saved searches are this web view's own organization.</p>
+  <h2>Your data</h2>
+  <p class="lede">Everything lives in SQLite on this server: one database per user, plus a shared login database. An export downloads every note with its tags, dates, places and archive flags as JSON. Backups are the server owner's job — ask yours when the last one ran.</p>
+  <h2>Open questions for the owner</h2>
+  <p class="lede">These need a human decision; nothing here is settled by code.</p>
+  <ol class="lede">
+    <li>Should reminders ever cross devices (web, Android, desktop), or stay per-device?</li>
+    <li>Which transcription and embeddings providers are acceptable, and who runs or pays for them? (This decides meaning search and voice notes.)</li>
+    <li>Data retention: keep everything forever, or offer auto-archive ages for a ten-year hoard?</li>
+    <li>Export promise: is one-click full backup the contract, and does it include attachments?</li>
+    <li>Is web capture official, and should pin, archive and saved searches stay local to each web view?</li>
+    <li>Stay invite-only after the first account, or leave registration open to anyone on the network?</li>
+    <li>TLS story for this server: put TLS in front, or accept cleartext on the home network? (Decides whether sign-in cookies can be locked down.)</li>
+    <li>Backups: named volume plus manual dumps, a host bind-mount, or in-app one-click export as the promise?</li>
+  </ol>
+  <h2>Debate record</h2>
+  <p class="lede">This interface was argued into shape by an ADHD therapist, a UI/UX designer, a professional hoarder, a simplicity guardian and a security auditor. Their full rounds live in the repository under <code>web/docs/</code>.</p>
+</main>
+{{template "foot" .}}

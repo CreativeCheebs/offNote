@@ -1,7 +1,9 @@
 // Core AFFiNE append logic, shared by the CLI (affine-append.js, reads a job
 // from stdin) and the HTTP sidecar (server.js, reads a job from a POST body)
 // so the Yjs/socket.io protocol logic lives in exactly one place.
-import { signIn, connect, joinWorkspace, loadDoc, pushDocUpdate, Y } from './lib.js';
+import * as lib from './lib.js';
+import { Y } from './lib.js';
+import { noteBlock } from './note-block.js';
 
 const log = (...a) => console.error('[affine]', ...a);
 
@@ -32,8 +34,8 @@ const nanoid = (len = 21) =>
 // meta.pages). Deleting a page removes its meta.pages entry but leaves its
 // docProperties marker behind, so meta.pages is the source of truth for
 // existence.
-async function livePageIds(socket, ws) {
-  const root = decode(await loadDoc(socket, ws, ws));
+async function livePageIds(d, socket, ws) {
+  const root = decode(await d.loadDoc(socket, ws, ws));
   const pages = root.getMap('meta').get('pages');
   const ids = new Set();
   if (pages) {
@@ -48,9 +50,9 @@ async function livePageIds(socket, ws) {
 // Find the LIVE page whose docProperties mark it as the journal for `date`.
 // Read-only; returns the pageId or null. A trashed page (marker still present
 // but no longer in meta.pages) is ignored, so a fresh journal gets created.
-async function findJournalPage(socket, ws, date) {
-  const live = await livePageIds(socket, ws);
-  const props = decode(await loadDoc(socket, ws, `db$${ws}$docProperties`));
+async function findJournalPage(d, socket, ws, date) {
+  const live = await livePageIds(d, socket, ws);
+  const props = decode(await d.loadDoc(socket, ws, `db$${ws}$docProperties`));
   for (const pageId of props.share.keys()) {
     if (!live.has(pageId)) continue;
     let marker;
@@ -68,7 +70,7 @@ async function findJournalPage(socket, ws, date) {
 // standard page/surface/note block tree, (2) a root meta.pages entry, and
 // (3) the docProperties journal marker (written LAST, so a find always sees a
 // fully-formed journal). Returns the new pageId.
-async function createJournalPage(socket, ws, date, userId) {
+async function createJournalPage(d, socket, ws, date, userId) {
   const pageId = nanoid();
   const now = Date.now();
   const pageBlockId = nanoid(10);
@@ -120,10 +122,10 @@ async function createJournalPage(socket, ws, date, userId) {
     note.set('prop:edgeless', edgeless);
     blocks.set(noteId, note);
   }, 'offnote-create-journal');
-  const pushed = await pushDocUpdate(socket, ws, pageId, Y.encodeStateAsUpdate(pdoc));
+  const pushed = await d.pushDocUpdate(socket, ws, pageId, Y.encodeStateAsUpdate(pdoc));
   if (pushed?.error) throw new Error('create page doc failed: ' + JSON.stringify(pushed.error));
 
-  const root = decode(await loadDoc(socket, ws, ws));
+  const root = decode(await d.loadDoc(socket, ws, ws));
   const meta = root.getMap('meta');
   const beforeRoot = Y.encodeStateVector(root);
   root.transact(() => {
@@ -140,11 +142,11 @@ async function createJournalPage(socket, ws, date, userId) {
     entry.set('updatedDate', now);
     pages.push([entry]);
   }, 'offnote-create-journal');
-  const rootPush = await pushDocUpdate(socket, ws, ws, Y.encodeStateAsUpdate(root, beforeRoot));
+  const rootPush = await d.pushDocUpdate(socket, ws, ws, Y.encodeStateAsUpdate(root, beforeRoot));
   if (rootPush?.error) throw new Error('register meta.pages failed: ' + JSON.stringify(rootPush.error));
 
   const propsId = `db$${ws}$docProperties`;
-  const props = decode(await loadDoc(socket, ws, propsId));
+  const props = decode(await d.loadDoc(socket, ws, propsId));
   const beforeProps = Y.encodeStateVector(props);
   props.transact(() => {
     const m = props.getMap(pageId);
@@ -154,7 +156,7 @@ async function createJournalPage(socket, ws, date, userId) {
     m.set('createdBy', userId);
     m.set('updatedBy', userId);
   }, 'offnote-create-journal');
-  const propsPush = await pushDocUpdate(socket, ws, propsId, Y.encodeStateAsUpdate(props, beforeProps));
+  const propsPush = await d.pushDocUpdate(socket, ws, propsId, Y.encodeStateAsUpdate(props, beforeProps));
   if (propsPush?.error) throw new Error('set journal marker failed: ' + JSON.stringify(propsPush.error));
 
   log('created journal page', pageId, 'for', date);
@@ -162,12 +164,14 @@ async function createJournalPage(socket, ws, date, userId) {
 }
 
 /**
- * Append one or more paragraphs to a page (explicit pageId, or journal:true
+ * Append one or more entries to a page (explicit pageId, or journal:true
  * for "today's journal, creating it if needed"). Job shape:
  *   { base?, email, password, workspaceId, pageId?, journal?, date?, create?, texts: [...] }
- * Returns { pageId } on a verified round-trip; throws on any failure.
+ * Returns { pageId, block_id, block_ids } on a verified round-trip; throws on
+ * any failure. The AFFiNE base URL and TLS settings are derived per call into
+ * a context passed down explicitly - no process-wide state. `d` is a test seam.
  */
-export async function appendNote(job) {
+export async function appendNote(job, d = lib) {
   const { email, password, workspaceId } = job;
   const texts = (job.texts || []).filter((t) => typeof t === 'string' && t.trim().length);
   if (!email || !password || !workspaceId) {
@@ -178,28 +182,27 @@ export async function appendNote(job) {
   }
   if (texts.length === 0) throw new Error('job has no non-empty texts');
 
-  if (job.base) process.env.AFFINE_BASE = job.base;
-
-  const session = await signIn(email, password);
-  log('signed in as', session.user.email);
-  const socket = await connect(session);
+  const ctx = d.makeContext(job, job.name);
+  const session = await d.signIn(ctx, email, password);
+  log('signed in');
+  const socket = await d.connect(ctx, session);
   try {
-    await joinWorkspace(socket, workspaceId);
+    await d.joinWorkspace(socket, workspaceId);
 
     let pageId = job.pageId;
     if (!pageId && job.journal) {
       const date = job.date || localToday();
-      pageId = await findJournalPage(socket, workspaceId, date);
+      pageId = await findJournalPage(d, socket, workspaceId, date);
       if (pageId) {
         log('resolved journal for', date, '->', pageId);
       } else if (job.create === false) {
         throw new Error(`no journal page for ${date} (create disabled)`);
       } else {
-        pageId = await createJournalPage(socket, workspaceId, date, session.user.id);
+        pageId = await createJournalPage(d, socket, workspaceId, date, session.user.id);
       }
     }
 
-    const ack = await loadDoc(socket, workspaceId, pageId);
+    const ack = await d.loadDoc(socket, workspaceId, pageId);
     if (ack.error) throw new Error('load-doc failed: ' + JSON.stringify(ack.error));
     const doc = decode(ack);
     const blocks = doc.getMap('blocks');
@@ -220,15 +223,20 @@ export async function appendNote(job) {
     const newIds = [];
     doc.transact(() => {
       for (const text of texts) {
+        const content = noteBlock(text);
         const id = blockId();
         newIds.push(id);
         const para = new Y.Map();
         para.set('sys:id', id);
-        para.set('sys:flavour', 'affine:paragraph');
+        para.set('sys:flavour', content.flavour);
         para.set('sys:version', 1);
         para.set('sys:children', new Y.Array());
-        para.set('prop:type', 'text');
-        para.set('prop:text', new Y.Text(text));
+        para.set('prop:type', content.type);
+        if (content.flavour === 'affine:list') {
+          para.set('prop:checked', false);
+          para.set('prop:order', null);
+        }
+        para.set('prop:text', new Y.Text(content.text));
         para.set('prop:collapsed', false);
         para.set('prop:meta:createdAt', now);
         para.set('prop:meta:createdBy', session.user.id);
@@ -240,16 +248,16 @@ export async function appendNote(job) {
     }, 'offnote-affine-connector');
 
     const update = Y.encodeStateAsUpdate(doc, beforeSV);
-    log(`pushing ${newIds.length} paragraph(s) (${update.byteLength} bytes)`);
-    const pushAck = await pushDocUpdate(socket, workspaceId, pageId, update);
+    log(`pushing ${newIds.length} entry/entries (${update.byteLength} bytes)`);
+    const pushAck = await d.pushDocUpdate(socket, workspaceId, pageId, update);
     if (pushAck?.error) throw new Error('push failed: ' + JSON.stringify(pushAck.error));
 
-    const verifyDoc = decode(await loadDoc(socket, workspaceId, pageId));
+    const verifyDoc = decode(await d.loadDoc(socket, workspaceId, pageId));
     const vchildren = verifyDoc.getMap('blocks').get(noteId).get('sys:children').toArray();
     const ok = newIds.every((id) => vchildren.includes(id));
     if (!ok) throw new Error('verify failed: new entries not found on server');
-    log('OK: appended and verified', newIds.length, 'paragraph(s)');
-    return { pageId };
+    log('OK: appended and verified', newIds.length, 'entry/entries');
+    return { pageId, block_id: newIds[0], block_ids: newIds };
   } finally {
     socket.close();
   }

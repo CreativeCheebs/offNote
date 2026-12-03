@@ -19,7 +19,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length).decode("utf-8")
         payload = json.loads(body)
         saved = datetime(2026, 9, 13, 0, 0, 3, tzinfo=timezone.utc).astimezone()
-        expected = saved.strftime("%Y-%m-%d %H:%M:%S") + "\nto the sidecar"
+        expected = "- " + saved.strftime("%H:%M:%S") + " to the sidecar"
         if payload.get("date") != saved.strftime("%Y-%m-%d") or payload.get("texts") != [expected]:
             self.send_response(400)
             self.end_headers()

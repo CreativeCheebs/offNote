@@ -15,6 +15,11 @@ Dark, frameless, no Save button. Drag it by its background, press `Ctrl+Enter`
 (or `Alt+Enter`, or the save shortcut from Settings) to save, `Esc` to hide. A
 saved note flashes the box green and says "Saved to local outbox", then the window
 fades out. The footer hint follows the configured hotkey.
+Unsaved text is kept in `%APPDATA%\QuickNote\draft.txt` (written atomically when the
+window hides and about a second after typing stops), restored on the next launch with a
+small "Draft from HH:mm" label, and removed once the note is saved or the box is emptied.
+Recognized hashtags share one teal foreground and background highlight. Highlighting
+uses the routing parser and does not change the plain text stored in the outbox.
 
 Keep the text of the UI to ASCII (plus the middle dot already in the footer). A
 single missing glyph, such as a check mark, makes Windows load fallback fonts and
@@ -36,6 +41,9 @@ Ported from the Tauri client (`src-tauri/src/lib.rs` in git history, commit 84e8
 - Connection types: `markdown`, `obsidian` (daily file `YYYY-MM-DD.md`), `logseq`
   (`journals/YYYY_MM_DD.md`) and `affine` (authenticated `POST {sidecar_url}/append`
   to the sidecar; credentials stay in the sidecar).
+- New entries use `- HH:mm:ss note text`, with continuation lines indented two
+  spaces. AFFiNE's updated sidecar converts these into native bulleted list items.
+  The daily date heading and destination filenames stay the same.
 - Delivery runs on a worker thread right after each save and every 30 seconds. A
   note's remaining targets shrink as destinations succeed, so a retry never
   re-sends to a destination that already worked. HTTP uses WinHTTP, so there is no
@@ -57,18 +65,36 @@ Tray, Settings...:
   on Save and the previous one is kept if another program already owns the new one.
 - **General**: start with Windows (a per-user `Run` entry named `OffnoteQt`), data
   folder paths.
+- **Phone login**: a QR code holding these settings (`OFFNOTE1:` + base64 of
+  `config.yaml`). Scan it from the Android app's Settings to copy the settings
+  over. Anyone who scans it gets your connections, including sidecar tokens. The code
+  is drawn only after "Show QR code" and hides itself after 60 seconds, on leaving the
+  page, or on any edit. Absolute folder paths of markdown, Obsidian and Logseq
+  connections are left out (the phone writes to its own `notes` folder); keys this
+  client does not know, such as Android's `transcription:` block, are included.
 - **Outbox**: recent notes with Delivered / Queued / Retrying status and the last
   error as a tooltip; Retry pending now.
+- **About**: version, license, privacy note and the open decisions from `DECISIONS.md`.
 
-Sidecar URLs must be http:// or https://; tokens must be visible ASCII (no spaces or line breaks). Delivery never follows an https-to-http redirect and error messages carry only the HTTP status, never the response body. Plain http sends the token unencrypted, so use https or a private network such as Tailscale.
+Sidecar URLs must be http:// or https://; tokens must be visible ASCII (no spaces or line breaks). Delivery never follows an https-to-http redirect and error messages carry only the HTTP status, never the response body. Plain http sends the token unencrypted, so use https or a private network such as Tailscale. Settings shows a non-blocking warning for an http:// URL whose host is not loopback, a private (RFC 1918) address or a tailnet (100.64.0.0/10, `*.ts.net`).
 
-Save validates, then writes `config.yaml` atomically and keeps a one-time
-`config.yaml.bak-qt` of the previous file. Comments and keys this client does not know are not preserved,
-as with the Tauri settings window. The file it writes was checked to parse with the
-WinForms client's YamlDotNet and the Tauri client's serde_yaml.
+Save validates, then writes `config.yaml` atomically and refreshes `config.yaml.bak-qt`
+with the previous file on every save. Keys this client does not know (top level, inside
+`shortcuts`, `routing` and each connection, such as Android's `transcription:` block) are
+written back unchanged, with quoted values kept quoted; comments are not preserved. The file
+starts with `version: 1` (a missing version means 1). A config with a higher major version,
+or one that is not a number, still loads, but Settings refuses to save over it.
 
 If `config.yaml` cannot be parsed, Settings refuses to open (saving would replace the
 file), notes are still saved, and the capture window says so.
+
+## Note database versions
+
+`quicknote.db` records its schema version in `PRAGMA user_version`. A database from before
+versioning (version 0 with a `notes` table) is stamped as version 1 without other changes.
+Future schema steps copy the database to `quicknote.db.bak-v<N>` first and run each step in
+its own transaction. A database from a newer Offnote is opened read-only: the outbox shows
+it, but notes are neither saved nor delivered until Offnote is updated.
 
 Launching Offnote opens Settings; launching it again brings Settings forward in the existing instance.
 
@@ -79,14 +105,19 @@ Install MSYS2 packages `mingw-w64-x86_64-qt6-base` and `mingw-w64-x86_64-yaml-cp
 incrementally before starting; quit the running copy first or the link step fails.
 
 `OffnoteQtTests.exe` (built next to the app) checks tag extraction, routing, shortcut
-parsing, config round-trips, the markdown and Logseq file formats, and retry
-behaviour. It runs against a scratch `%APPDATA%`, never the real one. To also check
+parsing, config round-trips (unknown keys, version, backup), the http warning, the
+database version runner, draft storage, the QR payload, the markdown and Logseq file
+formats against the shared golden vectors in `../spec/vectors/format.json` (missing
+vectors fail the run), and retry behaviour. Run `ctest --test-dir build` after `build.bat`. It runs against a scratch `%APPDATA%`, never the real one. To also check
 the AFFiNE request, run `python tests/sidecar_stub.py 8799 out.json` and set
 `OFFNOTE_TEST_SIDECAR=http://127.0.0.1:8799` before running the tests.
 
 For a redistributable release, run `windeployqt` on the built app, include its
 yaml-cpp, SQLite, and MinGW runtime DLL dependencies, then build the per-user
-installer with `makensis /DVERSION=0.2.0 installer.nsi` from the repository root.
+installer with `makensis qt-offnote\installer.nsi` from the repository root. The version
+comes from `project(... VERSION ...)` in `CMakeLists.txt` (via the generated
+`build\version.nsh`, so run `build.bat` first); `/DVERSION=x.y.z` still overrides it. The
+same version is shown on the About page and embedded in the exe's file properties.
 The installer never removes `%APPDATA%\QuickNote`.
 
 ## Running more than one client

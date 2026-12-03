@@ -1,0 +1,21 @@
+{{template "head" .}}
+<main class="authwrap">
+  <div class="authcard">
+    <a class="brand authbrand" href="/"><span class="brand-mark">o</span>Offnote</a>
+    <h1>{{if eq .Mode "register"}}Create account{{else}}Sign in{{end}}</h1>
+    {{if and (eq .Mode "register") .First}}<p class="hint">The first account becomes the admin. Later accounts are regular users, each with a separate notes database.</p>{{end}}
+    {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+    <form action="{{if eq .Mode "register"}}/register{{else}}/login{{end}}" method="post">
+      <label>Username<input type="text" name="username" autocomplete="username" required></label>
+      <label>Password<input type="password" name="password" autocomplete="{{if eq .Mode "register"}}new-password{{else}}current-password{{end}}" required minlength="8"></label>
+      <button class="btn" type="submit">{{if eq .Mode "register"}}Create account{{else}}Sign in{{end}}</button>
+    </form>
+    {{if eq .Mode "register"}}
+    <p class="hint">Already have an account? <a href="/login">Sign in.</a></p>
+    {{else}}
+    <p class="hint">First time here? You need an account before you can sign in.</p>
+    <a class="btn ghost authswitch" href="/register">Create account</a>
+    {{end}}
+  </div>
+</main>
+{{template "foot" .}}

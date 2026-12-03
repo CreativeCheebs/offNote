@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# NOTE: actions are pinned by tag for readability. Pin each to a full commit
+# SHA before the first public release.
+
+jobs:
+  qt-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA before release
+      - uses: msys2/setup-msys2@v2 # pin to SHA before release
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-qt6-base
+            mingw-w64-x86_64-yaml-cpp
+            mingw-w64-x86_64-sqlite3
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-gcc
+      - name: Configure
+        run: cmake -S qt-offnote -B qt-offnote/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build qt-offnote/build
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export APPDATA="$RUNNER_TEMP/offnote-appdata"
+          mkdir -p "$APPDATA"
+          ctest --test-dir qt-offnote/build --output-on-failure
+
+  android-unit:
+    runs-on: ubuntu-latest
+    # Android is a nested repo until it is merged into this one.
+    if: hashFiles('Android/gradlew') != ''
+    defaults:
+      run:
+        working-directory: Android
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA before release
+      - uses: actions/setup-java@v4 # pin to SHA before release
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4 # pin to SHA before release
+      - name: Unit tests, lint, debug build
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+
+  sidecar:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connectors/affine-sidecar
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA before release
+      - uses: actions/setup-node@v4 # pin to SHA before release
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: connectors/affine-sidecar/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA before release
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2 # pin to SHA before release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Reject disabled TLS verification in connectors
+        run: |
+          if grep -rn --include='*.js' --include='*.mjs' --include='*.cjs' --include='*.sh' \
+               --exclude='*.test.js' --exclude-dir=node_modules \
+               'NODE_TLS_REJECT_UNAUTHORIZED' connectors; then
+            echo "::error::NODE_TLS_REJECT_UNAUTHORIZED must not be set in connectors (see DECISIONS.md: TLS is always verified)."
+            exit 1
+          fi

@@ -1,0 +1,25 @@
+*.iml
+.gradle
+.kotlin/
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+app/build
+app/release
+desktopApp/build
+shared-ui/build
+
+# Private hosts (see network_security_config.xml in src/main)
+app/src/debug/res/xml/network_security_config.xml
+
+# Signing material: keystore + passwords must never leave this machine
+signing/
+
+# F-Droid upload token: never commit
+/upload_token

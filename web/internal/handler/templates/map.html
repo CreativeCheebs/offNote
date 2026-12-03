@@ -1,0 +1,31 @@
+{{template "head" .}}
+{{template "header" .}}
+<main class="wrap" id="main">
+  <h1>Where notes were taken</h1>
+  <p class="lede">One bubble per place, sized by note count. Locations come from the notes themselves — the Android app will be able to tag them automatically.</p>
+  {{if .Locations}}
+  <div class="maprow">
+    <svg class="bubbles" viewBox="0 0 600 320" role="img" aria-label="Note counts per place">
+      {{range $i, $l := .Locations}}
+      <g>
+        <circle cx="{{bubbleCX $i}}" cy="{{bubbleCY $i}}" r="{{bubbleR $l.Count}}" class="bubble" />
+        <text x="{{bubbleCX $i}}" y="{{bubbleCY $i}}" text-anchor="middle" class="bubblelabel" dy="6">{{$l.Count}}</text>
+        <text x="{{bubbleCX $i}}" y="{{add (bubbleCY $i) (bubbleR $l.Count)}}" text-anchor="middle" class="bubblename" dy="20">{{$l.Name}}</text>
+      </g>
+      {{end}}
+    </svg>
+    <ol class="placelist">
+      {{range .Locations}}
+      <li><a href="/?near={{.Name}}">{{.Name}}</a> <span class="tagcount">{{.Count}}</span></li>
+      {{end}}
+    </ol>
+  </div>
+  {{else}}
+  <div class="empty">
+    <div class="emptyicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7m0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5"/></svg></div>
+    <h2>No places yet</h2>
+    <p>Use “Add place” when you save a note and it shows up here.</p>
+  </div>
+  {{end}}
+</main>
+{{template "foot" .}}

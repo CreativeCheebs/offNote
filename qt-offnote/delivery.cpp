@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QThreadPool>
+#include <QUuid>
 #include <atomic>
 #include <windows.h>
 #include <winhttp.h>
@@ -109,17 +110,16 @@ bool postJson(const QString &url, const QString &token, const QByteArray &body, 
     return true;
 }
 
-bool writeAffine(const Connection &conn, const QString &text, const QDate &date, QString *error) {
+bool writeAffine(const Connection &conn, const QString &text, const QDate &date, const QString &clientId, QString *error) {
     if (conn.sidecarUrl.isEmpty()) { *error = QStringLiteral("connection '%1' missing 'sidecar_url'").arg(conn.name); return false; }
     if (conn.sidecarToken.isEmpty()) { *error = QStringLiteral("connection '%1' missing 'sidecar_token'").arg(conn.name); return false; }
     if (conn.sidecarConnector.isEmpty()) { *error = QStringLiteral("connection '%1' missing 'sidecar_connector'").arg(conn.name); return false; }
 
     QString base = conn.sidecarUrl;
     while (base.endsWith('/')) base.chop(1);
-    const QJsonObject payload{{"connector", conn.sidecarConnector}, {"texts", QJsonArray{text}}, {"date", date.toString("yyyy-MM-dd")}};
     int status = 0;
     QString response;
-    if (!postJson(base + "/append", conn.sidecarToken, QJsonDocument(payload).toJson(QJsonDocument::Compact), &status, &response, error))
+    if (!postJson(base + "/append", conn.sidecarToken, buildAffinePayload(conn.sidecarConnector, text, date, clientId), &status, &response, error))
         return false;
     if (status < 200 || status >= 300) {
         // Status only: a response body could echo the note or the Authorization header.
@@ -132,6 +132,27 @@ bool writeAffine(const Connection &conn, const QString &text, const QDate &date,
 
 }  // namespace
 
+QString noteClientId(const QString &createdAtIso, qint64 noteId) {
+    const QDateTime created = QDateTime::fromString(createdAtIso, Qt::ISODate);
+    return QStringLiteral("qt-%1-%2").arg(created.isValid() ? created.toMSecsSinceEpoch() : 0).arg(noteId);
+}
+
+QByteArray buildAffinePayload(const QString &connector, const QString &formattedText, const QDate &date, const QString &clientId) {
+    const QJsonObject payload{{"connector", connector},
+                              {"texts", QJsonArray{formattedText}},
+                              {"date", date.toString("yyyy-MM-dd")},
+                              {"client_id", clientId}};
+    return QJsonDocument(payload).toJson(QJsonDocument::Compact);
+}
+
+QString formatNote(const QString &text, const QDateTime &when) {
+    QString body = text;
+    body.replace("\r\n", "\n");
+    body.replace('\r', '\n');
+    body.replace('\n', "\n  ");
+    return "- " + when.toString("HH:mm:ss") + " " + body;
+}
+
 bool writeMarkdown(const QString &dir, const QString &text, const QDateTime &now, QString *error) {
     if (!QDir().mkpath(dir)) {
         if (error) *error = QStringLiteral("failed to create dir ") + dir;
@@ -141,7 +162,7 @@ bool writeMarkdown(const QString &dir, const QString &text, const QDateTime &now
     const QString file = dir + "/" + now.toString("yyyy-MM-dd") + ".md";
     QByteArray out;
     if (!QFile::exists(file)) out += ("# " + c.toString(now, "dddd, MMMM d yyyy") + "\n\n").toUtf8();
-    out += ("## " + now.toString("HH:mm:ss") + "\n\n" + text + "\n\n").toUtf8();
+    out += (formatNote(text, now) + "\n").toUtf8();
     return appendUtf8(file, out, error);
 }
 
@@ -151,13 +172,12 @@ bool writeLogseq(const QString &dir, const QString &text, const QDateTime &now, 
         if (error) *error = QStringLiteral("failed to create dir ") + journals;
         return false;
     }
-    QString body = text;
-    body.replace('\n', "\n  ");  // keep continuation lines inside the same Logseq block
-    const QString line = "- " + now.toString("HH:mm:ss") + " " + body + "\n";
+    const QString line = formatNote(text, now) + "\n";
     return appendUtf8(journals + "/" + now.toString("yyyy_MM_dd") + ".md", line.toUtf8(), error);
 }
 
-bool writeToConnection(const Connection &conn, const QString &text, QString *error, const QDateTime &created) {
+bool writeToConnection(const Connection &conn, const QString &text, QString *error, const QDateTime &created,
+                       const QString &clientId) {
     QString ignored;
     if (!error) error = &ignored;
     const QDateTime when = created.isValid() ? created.toLocalTime() : QDateTime::currentDateTime();
@@ -167,7 +187,10 @@ bool writeToConnection(const Connection &conn, const QString &text, QString *err
         return conn.type == "logseq" ? writeLogseq(dir, text, when, error)
                                      : writeMarkdown(dir, text, when, error);
     }
-    if (conn.type == "affine") return writeAffine(conn, when.toString("yyyy-MM-dd HH:mm:ss") + "\n" + text, when.date(), error);
+    if (conn.type == "affine") {
+        const QString id = clientId.isEmpty() ? "qt-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces) : clientId;
+        return writeAffine(conn, formatNote(text, when), when.date(), id, error);
+    }
     *error = QStringLiteral("connection '%1' has unknown type '%2'").arg(conn.name, conn.type);
     return false;
 }
@@ -183,6 +206,8 @@ RetryResult retryPending() {
     if (!loadConfig(config, &error)) { result.error = error; return result; }
     Store store;
     if (!store.open(dbPath(), &error)) { result.error = error; return result; }
+    // A database from a newer Offnote cannot record deliveries, so sending would repeat forever.
+    if (!store.readOnlyReason().isEmpty()) { result.error = store.readOnlyReason(); return result; }
 
     for (const NoteRow &row : store.pending()) {
         QStringList targets;
@@ -193,18 +218,25 @@ RetryResult retryPending() {
             // Queued without routing (e.g. config was unreadable at save time): route it now.
             targets = resolveTargets(config, extractTags(row.data));
             if (targets.isEmpty()) {
-                store.markError(row.id, "no destination: the config has no default connection");
+                if (!store.markError(row.id, "no destination: the config has no default connection")) {
+                    result.error = "could not update the outbox; stopped retrying";
+                    break;
+                }
                 ++result.failed;
                 continue;
             }
-            store.updateTargets(row.id, targets.join(','));
+            if (!store.updateTargets(row.id, targets.join(','))) {
+                result.error = "could not update the outbox; stopped retrying";
+                break;
+            }
         }
 
         QStringList remaining, errors;
         for (const QString &name : targets) {
             QString why;
             const Connection *conn = config.find(name);
-            const bool ok = conn ? writeToConnection(*conn, row.data, &why, QDateTime::fromString(row.createdAt, Qt::ISODate))
+            const bool ok = conn ? writeToConnection(*conn, row.data, &why, QDateTime::fromString(row.createdAt, Qt::ISODate),
+                                                          noteClientId(row.createdAt, row.id))
                                  : (why = QStringLiteral("routing points to connection '%1' which is not defined").arg(name), false);
             if (!ok) {
                 remaining << name;
@@ -212,11 +244,16 @@ RetryResult retryPending() {
             }
         }
         if (remaining.isEmpty()) {
-            store.markProcessed(row.id, QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+            if (!store.markProcessed(row.id, QDateTime::currentDateTimeUtc().toString(Qt::ISODate))) {
+                result.error = "could not record a delivery in the outbox; stopped retrying";
+                break;
+            }
             ++result.delivered;
         } else {
-            store.updateTargets(row.id, remaining.join(','));
-            store.markError(row.id, errors.join("; "));
+            if (!store.updateTargets(row.id, remaining.join(',')) || !store.markError(row.id, errors.join("; "))) {
+                result.error = "could not update the outbox; stopped retrying";
+                break;
+            }
             ++result.failed;
         }
     }

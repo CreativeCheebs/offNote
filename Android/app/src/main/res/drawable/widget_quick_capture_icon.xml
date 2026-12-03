@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dedicated widget icon: the same note-lines mark as the launcher,
+     drawn in a 24dp viewport so it renders correctly inside a plain
+     ImageView (the launcher foreground is a 108dp adaptive-icon canvas
+     and would look tiny/off-center here). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M4,4 h16 v4 h-16 z M4,10 h12 v4 h-12 z M4,16 h14 v4 h-14 z" />
+</vector>

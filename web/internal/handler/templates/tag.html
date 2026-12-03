@@ -1,0 +1,10 @@
+{{template "head" .}}
+{{template "header" .}}
+<main class="wrap" id="main">
+  <p><a class="backlink" href="/">← All notes</a></p>
+  <h1 class="tagtitle">#{{.Single}} <span class="count">{{.Total}} {{if eq .Total 1}}note{{else}}notes{{end}}</span></h1>
+  <div id="notes">
+    {{template "noteslist" .}}
+  </div>
+</main>
+{{template "foot" .}}

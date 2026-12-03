@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translucent dark scrim so the icon stays legible over both light and
+     dark wallpapers and lock-screen backgrounds. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="16dp" />
+    <solid android:color="#B3202020" />
+</shape>

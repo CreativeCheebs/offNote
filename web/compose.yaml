@@ -1,0 +1,29 @@
+services:
+  web:
+    build: .
+    image: offnote-web:latest
+    container_name: offnote-web
+    ports:
+      - "8091:8080"
+    volumes:
+      # Every database lives here: auth.db + notes/user_<id>.db.
+      # Never `docker compose down -v`: the -v deletes this volume and
+      # with it every user database. Plain `down` keeps it.
+      - offnote-web-data:/data
+    # Lets the container reach LAN services on the host (e.g. a local
+    # embeddings endpoint) via http://host.docker.internal:<port>.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "/offnote-web", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+volumes:
+  offnote-web-data:

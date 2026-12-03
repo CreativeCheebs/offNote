@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixed 1x1 tile; tapping it opens the lock-screen quick-capture screen.
+     updatePeriodMillis stays 0 because the layout is static - only the tap
+     PendingIntent matters. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="40dp"
+    android:minHeight="40dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_quick_capture"
+    android:previewLayout="@layout/widget_quick_capture"
+    android:description="@string/widget_description"
+    android:resizeMode="none"
+    android:widgetCategory="home_screen" />

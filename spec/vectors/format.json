@@ -1,0 +1,22 @@
+{
+  "description": "Canonical note text formatting shared by the Qt and Android clients. `local_time` is the note's creation time in the device's local zone. `bullet` is the text appended to Markdown, Obsidian and Logseq files and sent as the AFFiNE sidecar payload. `markdown_header` is written only when a Markdown/Obsidian daily file is created. Files: Markdown/Obsidian `<dir>/yyyy-MM-dd.md`, Logseq `<dir>/journals/yyyy_MM_dd.md`.",
+  "version": 1,
+  "cases": [
+    {"name": "single line", "text": "call the dentist #work", "local_time": "2026-03-08T14:05:09",
+     "bullet": "- 14:05:09 call the dentist #work",
+     "markdown_file": "2026-03-08.md", "logseq_file": "journals/2026_03_08.md",
+     "markdown_header": "# Sunday, March 8 2026\n\n"},
+    {"name": "multi line LF", "text": "first line\nsecond line", "local_time": "2026-03-08T09:00:00",
+     "bullet": "- 09:00:00 first line\n  second line",
+     "markdown_file": "2026-03-08.md", "logseq_file": "journals/2026_03_08.md",
+     "markdown_header": "# Sunday, March 8 2026\n\n"},
+    {"name": "CRLF normalised", "text": "a\r\nb", "local_time": "2026-11-29T23:59:59",
+     "bullet": "- 23:59:59 a\n  b",
+     "markdown_file": "2026-11-29.md", "logseq_file": "journals/2026_11_29.md",
+     "markdown_header": "# Sunday, November 29 2026\n\n"},
+    {"name": "lone CR normalised", "text": "a\rb", "local_time": "2026-01-01T00:00:00",
+     "bullet": "- 00:00:00 a\n  b",
+     "markdown_file": "2026-01-01.md", "logseq_file": "journals/2026_01_01.md",
+     "markdown_header": "# Thursday, January 1 2026\n\n"}
+  ]
+}

@@ -1,0 +1,5 @@
+# Runtime state (idempotency ledger) and secrets
+client-ids.json
+client-ids.json.*.tmp
+.env
+connectors.json

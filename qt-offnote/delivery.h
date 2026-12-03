@@ -7,9 +7,18 @@
 
 // Writes `text` to one destination. Returns false and fills `error` on failure. Never
 // logs the note text or the sidecar token.
-bool writeToConnection(const Connection &conn, const QString &text, QString *error, const QDateTime &created = QDateTime());
+// `clientId` lets the sidecar dedupe retries of the same note; empty generates a one-off id
+// (the "Send test note" path).
+bool writeToConnection(const Connection &conn, const QString &text, QString *error, const QDateTime &created = QDateTime(),
+                       const QString &clientId = QString());
 
-// Exposed for tests; output matches what the Tauri client writes byte for byte.
+// Stable across retries: qt-<created_at epoch ms>-<notes.id>.
+QString noteClientId(const QString &createdAtIso, qint64 noteId);
+// The JSON body POSTed to <sidecar>/append.
+QByteArray buildAffinePayload(const QString &connector, const QString &formattedText, const QDate &date, const QString &clientId);
+
+// All destinations use a timestamped bullet with indented continuation lines.
+QString formatNote(const QString &text, const QDateTime &when);
 bool writeMarkdown(const QString &dir, const QString &text, const QDateTime &now, QString *error);
 bool writeLogseq(const QString &dir, const QString &text, const QDateTime &now, QString *error);
 

@@ -1,47 +1,113 @@
-// Shared helpers for AFFiNE self-hosted API testing (v0.27.4)
+// Shared helpers for AFFiNE self-hosted API access (v0.27.4)
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { io } from 'socket.io-client';
 import * as Y from 'yjs';
 
-// Base URL comes from config (passed via env by the caller - e.g.
-// append-core.js's appendNote() sets AFFINE_BASE from a connector's `base`
-// field). No hardcoded fallback: every deployment has a different self-hosted
-// AFFiNE host, so silently defaulting to *someone's* host is worse than
-// failing loudly. This MUST be read lazily (a function, not a const computed
-// at import time) - callers set process.env.AFFINE_BASE *after* importing
-// this module, and a const would have already frozen in before that
-// assignment ever ran.
-function BASE() {
-  if (!process.env.AFFINE_BASE) {
-    throw new Error(
-      'AFFINE_BASE is not set - configure a "base" (or "url") field on the connector, ' +
-        'or set the AFFINE_BASE env var to your self-hosted AFFiNE URL',
-    );
-  }
-  // Strip a trailing slash - "url/" + "/api/..." would otherwise become a
-  // double slash that some servers 404 on.
-  return process.env.AFFINE_BASE.replace(/\/+$/, '');
-}
 export const CLIENT_VERSION = process.env.AFFINE_CLIENT_VERSION || '0.27.4';
 
-// Allow self-signed / tailscale cert
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+// A request context is `{ base, tls }`, built per job by makeContext(). All
+// network helpers take it explicitly: nothing connector-specific lives in
+// process-wide state, so concurrent jobs for different connectors cannot
+// cross, and TLS relaxation can never leak to other connectors or libraries.
 
-export async function signIn(email, password) {
-  const res = await fetch(`${BASE()}/api/auth/sign-in`, {
+const warnedInsecure = new Set();
+
+/**
+ * Per-connector TLS options. Verification is ON by default. `ca_file` adds a
+ * PEM CA bundle/self-signed cert to trust for this connector only;
+ * `insecure_tls: true` disables verification for this connector only (loud,
+ * one-time warning).
+ */
+export function tlsOptions(conn = {}, name = '(unnamed)') {
+  const opts = { rejectUnauthorized: true };
+  if (conn.ca_file) {
+    try {
+      opts.ca = fs.readFileSync(conn.ca_file);
+    } catch (e) {
+      throw new Error(`cannot read ca_file for connector '${name}' (${e.code || 'error'})`);
+    }
+  }
+  if (conn.insecure_tls === true) {
+    opts.rejectUnauthorized = false;
+    if (!warnedInsecure.has(name)) {
+      warnedInsecure.add(name);
+      console.error(
+        `[affine-sidecar] WARNING: connector '${name}' has insecure_tls=true - TLS certificate ` +
+          'verification is DISABLED for its requests. Prefer "ca_file" with your CA/self-signed cert.',
+      );
+    }
+  }
+  return opts;
+}
+
+/** Build the per-job context. `base` has no hardcoded default on purpose. */
+export function makeContext(job = {}, name) {
+  const raw = job.base || job.url || process.env.AFFINE_BASE;
+  if (!raw) {
+    throw new Error(
+      'no AFFiNE base URL - configure a "base" field on the connector, ' +
+        'or set the AFFINE_BASE env var (CLI use only)',
+    );
+  }
+  // Strip trailing slashes - "url/" + "/api/..." would double up.
+  return { base: String(raw).replace(/\/+$/, ''), tls: tlsOptions(job, name) };
+}
+
+// Minimal request helper over node http(s) so TLS options stay scoped to this
+// one request (global fetch cannot take per-request TLS options without an
+// extra dependency).
+function httpRequest(ctx, urlPath, { method = 'GET', headers = {}, body } = {}) {
+  const url = new URL(ctx.base + urlPath);
+  const mod = url.protocol === 'https:' ? https : http;
+  const payload = body === undefined ? undefined : Buffer.from(body);
+  return new Promise((resolve, reject) => {
+    const req = mod.request(
+      url,
+      {
+        method,
+        headers: { ...headers, ...(payload ? { 'Content-Length': payload.length } : {}) },
+        timeout: 30000,
+        ...(url.protocol === 'https:' ? ctx.tls : {}),
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            setCookies: res.headers['set-cookie'] || [],
+            text: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('request timeout')));
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+export async function signIn(ctx, email, password) {
+  const res = await httpRequest(ctx, '/api/auth/sign-in', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
-  if (!res.ok) throw new Error(`sign-in failed: ${res.status} ${await res.text()}`);
-  const setCookies = res.headers.getSetCookie?.() ?? [];
-  const cookie = setCookies.map((c) => c.split(';')[0]).join('; ');
+  // Never include the response body: it is upstream-controlled text.
+  if (!res.ok) throw new Error(`sign-in failed: ${res.status}`);
+  const cookie = res.setCookies.map((c) => c.split(';')[0]).join('; ');
   const csrf = (cookie.match(/affine_csrf_token=([^;]+)/) || [])[1];
-  const user = await res.json();
+  const user = JSON.parse(res.text);
   return { cookie, csrf, user };
 }
 
-export async function gql(session, query, variables) {
-  const res = await fetch(`${BASE()}/graphql`, {
+export async function gql(ctx, session, query, variables) {
+  const res = await httpRequest(ctx, '/graphql', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -50,21 +116,31 @@ export async function gql(session, query, variables) {
     },
     body: JSON.stringify({ query, variables }),
   });
-  const json = await res.json();
+  const json = JSON.parse(res.text);
   if (json.errors) throw new Error('GraphQL error: ' + JSON.stringify(json.errors));
   return json.data;
 }
 
-export function connect(session) {
+export function connect(ctx, session) {
   return new Promise((resolve, reject) => {
-    const socket = io(BASE(), {
+    const socket = io(ctx.base, {
       transports: ['websocket'],
       extraHeaders: { Cookie: session.cookie },
-      rejectUnauthorized: false,
+      ...ctx.tls,
     });
-    socket.on('connect', () => resolve(socket));
-    socket.on('connect_error', reject);
-    setTimeout(() => reject(new Error('socket connect timeout')), 15000);
+    const timer = setTimeout(() => {
+      socket.close();
+      reject(new Error('socket connect timeout'));
+    }, 15000);
+    socket.on('connect', () => {
+      clearTimeout(timer);
+      resolve(socket);
+    });
+    socket.on('connect_error', (e) => {
+      clearTimeout(timer);
+      socket.close();
+      reject(e);
+    });
   });
 }
 

@@ -3,9 +3,11 @@
 #include <QChar>
 #include <string>
 
-QStringList extractTags(const QString &text) {
-    QStringList tags;
+QList<TagSpan> tagSpans(const QString &text) {
+    QList<TagSpan> spans;
     const QList<uint> chars = text.toUcs4();
+    QList<qsizetype> offsets{0};
+    for (uint ch : chars) offsets.append(offsets.last() + (ch > 0xffff ? 2 : 1));
     const qsizetype n = chars.size();
     qsizetype i = 0;
     while (i < n) {
@@ -20,13 +22,21 @@ QStringList extractTags(const QString &text) {
                 word.pop_back();
             }
             if (!word.empty()) {
-                const QString tag = QString::fromUcs4(word.data(), static_cast<qsizetype>(word.size()));
-                if (!tags.contains(tag)) tags.append(tag);
+                spans.append({offsets[i], offsets[i + 1 + word.size()] - offsets[i]});
                 i = j;
                 continue;
             }
         }
         ++i;
+    }
+    return spans;
+}
+
+QStringList extractTags(const QString &text) {
+    QStringList tags;
+    for (const auto &span : tagSpans(text)) {
+        const QString tag = text.mid(span.start + 1, span.length - 1);
+        if (!tags.contains(tag)) tags.append(tag);
     }
     return tags;
 }

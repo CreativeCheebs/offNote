@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Release network policy: HTTPS only. Plain HTTP is refused for every host
+  except this device itself (a sidecar running locally on the phone).
+  Certificates are always verified against the system trust store.
+
+  For local development against a plain-HTTP sidecar, create
+  app/src/debug/res/xml/network_security_config.xml (same filename, under
+  src/debug/ instead of src/main/) naming your own host. Gradle merges
+  debug-variant resources over main ones, and that file is gitignored, so a
+  private host never reaches version control or a release build.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

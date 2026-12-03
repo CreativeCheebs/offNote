@@ -18,10 +18,9 @@ import { parseDocument } from "yaml";
 import { io } from "socket.io-client";
 import * as Y from "yjs";
 
-// Self-hosted AFFiNE servers commonly sit behind a self-signed / Tailscale
-// cert; the AFFiNE sidecar (connectors/affine-sidecar/lib.js) accepts the
-// same trade-off, so this tool matches it rather than failing every real setup.
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+// TLS certificates are always verified (see DECISIONS.md). For a self-hosted
+// AFFiNE server with a private or self-signed certificate, trust its CA by
+// running this tool with NODE_EXTRA_CA_CERTS=/path/to/ca.pem.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -105,7 +104,6 @@ function affineConnect(session) {
     const socket = io(session.base, {
       transports: ["websocket"],
       extraHeaders: { Cookie: session.cookie },
-      rejectUnauthorized: false,
     });
     socket.on("connect", () => resolve(socket));
     socket.on("connect_error", reject);

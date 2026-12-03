@@ -55,8 +55,13 @@ tick "Start Offnote when I sign in to Windows", then **Save**.
 | See what was delivered or is waiting | Right-click the tray icon, **Outbox** |
 | Retry waiting notes now | Right-click the tray icon, **Retry pending now** |
 
-A green flash and "Saved to local outbox" confirm a save. Hashtags are highlighted as you type. The tray icon tooltip
+A green flash and "Saved to local outbox" confirm a save. Recognized hashtags use the same teal highlight as you type, matching the tags used for routing. The tray icon tooltip
 shows how many notes are still waiting to be delivered. The retry action appears when a delivery has failed. Destination timestamps reflect when the note was saved, including after a retry.
+
+New notes use the same timestamped bullet format in Markdown, Obsidian, Logseq,
+and AFFiNE: `- 14:05:09 Your note #idea`. Continuation lines stay inside the
+same bullet. Existing entries are left as they are. Update the AFFiNE sidecar
+alongside the desktop app to render new entries as native bullets.
 
 Offnote keeps one running instance so the global shortcut remains available.
 
@@ -99,12 +104,14 @@ your token unencrypted.
 
 ## Install the Android app
 
-1. Install the Android SDK tooling, then from the `android-offnote` folder run
+1. Install the Android SDK tooling, then from the `Android` folder run
    `./gradlew assembleDebug`.
 2. With your phone connected, run
    `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
-3. Open Offnote once and allow notifications. In **Settings**, paste your
-   connections and routing (same format as the Windows `config.yaml`).
+3. Open Offnote once and allow notifications. In **Settings**, either paste your
+   connections and routing (same format as the Windows `config.yaml`) or tap
+   **Scan QR from desktop** and point the camera at the code in the desktop
+   app's Settings, **Phone login** page.
 
 A persistent notification then lets you capture a note from the lockscreen. On
 a phone with a screen lock you may need to unlock first; that is an Android
@@ -127,3 +134,15 @@ rule, not something an app can bypass.
   editor, or move it aside and Offnote creates a fresh one.
 - **The first run fails to build**: re-check step 2 of the install, then run
   `launch-qt.bat` again.
+
+## Project status and decisions
+
+Offnote is open source under the Apache-2.0 license.
+
+- [DECISIONS.md](DECISIONS.md): settled decisions and open questions.
+- [LICENSE](LICENSE) and [NOTICE](NOTICE): license and third-party components.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+- [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and sending changes.
+
+Offnote is a note-capture tool. It is not a medical device and must not be
+relied on for health, safety or time-critical purposes.

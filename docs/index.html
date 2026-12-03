@@ -1,282 +1,242 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Offnote — concept</title>
-<style>
-  :root{
-    --bg:#17140f;
-    --bg-raised:#211c15;
-    --bg-inset:#0f0d09;
-    --ink:#f3ead9;
-    --ink-dim:#b8ab90;
-    --ink-faint:#8a7d64;
-    --accent:#e8a23c;
-    --line:#3a3225;
-    --md:#8fa998;
-    --affine:#5fa8c9;
-    --radius:10px;
-    --serif: Iowan Old Style, Palatino Linotype, Georgia, "Noto Serif", serif;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  }
-  @media (prefers-color-scheme: light){
-    :root{
-      --bg:#f6f1e6; --bg-raised:#ece2cd; --bg-inset:#fbf7ee;
-      --ink:#241f18; --ink-dim:#6b5f4c; --ink-faint:#8c7f66;
-      --accent:#c97a1a; --line:#dccfab;
-      --md:#3f6b52; --affine:#22688c;
-    }
-  }
-  *{box-sizing:border-box;}
-  html,body{ margin:0; height:100%; }
-  body{
-    background:var(--bg); color:var(--ink); font-family:var(--sans);
-    line-height:1.5;
-  }
-  ::selection{ background:var(--accent); color:var(--bg-inset); }
-
-  .deck{
-    height:100vh; height:100dvh;
-    overflow-y:scroll;
-    scroll-snap-type:y mandatory;
-    scroll-behavior:smooth;
-  }
-  .page{
-    height:100vh; height:100dvh;
-    scroll-snap-align:start; scroll-snap-stop:always;
-    display:flex; flex-direction:column; justify-content:center;
-    padding:5vh 7vw;
-    position:relative;
-    border-bottom:1px solid var(--line);
-  }
-  .inner{ max-width:880px; margin:0 auto; width:100%; }
-
-  .kicker{
-    font-family:var(--mono); font-size:11.5px; letter-spacing:.14em;
-    text-transform:uppercase; color:var(--ink-faint); margin:0 0 10px;
-    display:flex; align-items:center; gap:9px;
-  }
-  .kicker.accent{ color:var(--accent); }
-  .kicker.accent::before{
-    content:""; width:6px; height:6px; border-radius:50%; background:var(--accent);
-    box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
-  }
-
-  h1{
-    font-family:var(--serif); font-weight:500;
-    font-size:clamp(30px,4.6vw,46px); line-height:1.08; letter-spacing:-.01em;
-    margin:0 0 16px; text-wrap:balance;
-  }
-  h1 em{ font-style:italic; color:var(--accent); }
-  h2{
-    font-family:var(--serif); font-weight:500;
-    font-size:clamp(22px,3vw,28px); margin:0 0 12px; text-wrap:balance;
-  }
-  p.lede{ font-size:16px; color:var(--ink-dim); max-width:56ch; margin:0; }
-  p.lede strong{ color:var(--ink); font-weight:600; }
-
-  .p1-grid{ display:grid; grid-template-columns:1.1fr .9fr; gap:40px; align-items:center; }
-  @media (max-width:760px){ .p1-grid{ grid-template-columns:1fr; } .mock-col{ order:-1; } }
-
-  .hotkey-line{
-    margin-top:22px; display:flex; align-items:center; gap:10px;
-    font-family:var(--mono); font-size:13px; color:var(--ink-faint);
-  }
-  kbd{
-    font-family:var(--mono); font-size:12px; background:var(--bg-raised);
-    border:1px solid var(--line); border-bottom-width:2px;
-    border-radius:5px; padding:3px 7px; color:var(--ink);
-  }
-
-  .mock-window{
-    background:#1e1e1e; border-radius:10px; padding:10px;
-    box-shadow:0 20px 60px -20px rgba(0,0,0,.6), 0 0 0 1px var(--line);
-    width:100%; max-width:340px; margin:0 auto;
-  }
-  .mock-titlebar{ display:flex; gap:6px; padding:0 2px 8px; }
-  .mock-titlebar span{ width:9px; height:9px; border-radius:50%; background:#444; }
-  .mock-editor{
-    background:#262626; border:1px solid #3a3a3a; border-radius:6px;
-    padding:10px; min-height:110px;
-    font-family:-apple-system,"Segoe UI",sans-serif; font-size:14px; line-height:1.4;
-    color:#f0f0f0; white-space:pre-wrap;
-  }
-  .mock-editor .tag{ color:#b39dff; font-weight:600; }
-  .mock-editor .caret{
-    display:inline-block; width:2px; height:15px; background:#f0f0f0;
-    vertical-align:text-bottom; animation:blink 1s step-end infinite;
-  }
-  @keyframes blink{ 50%{ opacity:0; } }
-  .mock-status{
-    font-size:10.5px; color:#8a8; text-align:right; margin-top:6px;
-    font-family:-apple-system,"Segoe UI",sans-serif;
-  }
-  .mock-caption{
-    text-align:center; margin-top:10px; font-family:var(--mono); font-size:11px;
-    color:var(--ink-faint);
-  }
-
-  .router-stage{
-    display:grid; grid-template-columns:auto 1fr; gap:36px; align-items:center;
-    margin-top:8px;
-  }
-  @media (max-width:760px){ .router-stage{ grid-template-columns:1fr; } }
-  .router-node{
-    background:var(--bg-raised); border:1px solid color-mix(in srgb, var(--accent) 50%, var(--line));
-    border-radius:12px; padding:22px 26px; text-align:center; min-width:180px;
-  }
-  .router-node .title{ font-weight:600; font-size:16px; color:var(--accent); }
-  .router-node .sub{ font-size:12px; color:var(--ink-faint); margin-top:4px; font-family:var(--mono); }
-
-  .branches{ display:flex; flex-direction:column; gap:16px; }
-  .branch{ display:grid; grid-template-columns:34px 1fr; gap:14px; align-items:center; }
-  .branch svg{ width:34px; height:16px; color:var(--ink-faint); }
-  .branch-card{
-    background:var(--bg-raised); border:1px solid var(--line); border-radius:var(--radius);
-    padding:14px 16px; display:flex; flex-direction:column; gap:5px;
-  }
-  .branch-card .top{ display:flex; align-items:center; gap:10px; }
-  .dot{ width:9px; height:9px; border-radius:50%; flex:none; }
-  .branch-card.md .dot{ background:var(--md); }
-  .branch-card.affine .dot{ background:var(--affine); }
-  .branch-card .name{ font-weight:600; font-size:14.5px; }
-  .branch-card .chip{
-    font-family:var(--mono); font-size:11.5px; padding:2px 8px; border-radius:100px;
-    border:1px solid var(--line); color:var(--ink-dim); margin-left:auto;
-  }
-  .branch-card .note{ font-size:12.5px; color:var(--ink-dim); }
-  .branch-card .note b{ color:var(--ink); font-weight:600; }
-
-  .p3-grid{ display:grid; grid-template-columns:.9fr 1.1fr; gap:44px; align-items:center; }
-  @media (max-width:760px){ .p3-grid{ grid-template-columns:1fr; } }
-  .phone{
-    width:150px; margin:0 auto; aspect-ratio:9/18; background:#0b0b0b; border-radius:22px;
-    border:3px solid #2a2a2a; padding:8px; position:relative;
-  }
-  .phone .notch{ width:40%; height:14px; background:#2a2a2a; border-radius:0 0 10px 10px; margin:0 auto 8px; }
-  .phone .phone-placeholder{
-    height:calc(100% - 22px); border:1px dashed #3a3a3a; border-radius:8px;
-    display:flex; align-items:center; justify-content:center; text-align:center;
-    font-size:9.5px; color:#6b6b6b; font-family:var(--mono); padding:10px;
-  }
-  .tagline{
-    font-family:var(--serif); font-style:italic; font-size:clamp(20px,2.6vw,26px);
-    color:var(--ink); margin:18px 0 0; text-wrap:balance;
-  }
-  .closing-note{
-    margin-top:26px; padding-top:18px; border-top:1px dashed var(--line);
-    font-family:var(--mono); font-size:12px; color:var(--ink-faint); line-height:1.6;
-  }
-  .closing-note b{ color:var(--md); font-weight:600; }
-
-  .navdots{
-    position:fixed; right:22px; top:50%; transform:translateY(-50%);
-    display:flex; flex-direction:column; gap:10px; z-index:5;
-  }
-  .navdots a{
-    width:7px; height:7px; border-radius:50%; background:var(--line);
-    border:1px solid var(--ink-faint); display:block; text-indent:-9999px;
-  }
-  .navdots a:hover{ background:var(--accent); border-color:var(--accent); }
-  @media (max-width:600px){ .navdots{ display:none; } }
-  @media (prefers-reduced-motion: reduce){ .deck{ scroll-behavior:auto; } .caret{ animation:none; } }
-</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offnote — catch the thought before it's gone</title>
+<meta name="description" content="Offnote opens with one hotkey, files your note by its #tag, and delivers it to Obsidian, Logseq, Markdown, or AFFiNE. Saved on your device first.">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<nav class="navdots">
-  <a href="#p1">Page 1</a><a href="#p2">Page 2</a><a href="#p3">Page 3</a><a href="#p4">Page 4</a>
-</nav>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="brand-mark">o</span>Offnote</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#capture">Capture</a>
+      <a href="#routing">Routing</a>
+      <a href="#outbox">Outbox</a>
+      <a href="#android">Android</a>
+      <a href="#privacy">Privacy</a>
+    </nav>
+    <a class="btn small" href="https://github.com/CreativeCheebs/offNote/releases">Get Offnote</a>
+  </div>
+</header>
 
-<div class="deck">
+<main id="top">
 
-  <section class="page" id="p1">
-    <div class="inner p1-grid">
-      <div>
-        <p class="kicker accent">offnote — the concept</p>
-        <h1>Capture it fast.<br>Let it <em>go</em>.</h1>
-        <p class="lede">
-          A global hotkey pops open a blank line. Type, hit <strong>Alt+Enter</strong>,
-          it's gone — filed by whatever <strong>#tag</strong> you put in the text,
-          straight into the notes app you already use. Not a new place to keep
-          things — just the fastest way in.
-        </p>
-        <div class="hotkey-line"><kbd>Alt</kbd>+<kbd>Enter</kbd> to save · <kbd>Esc</kbd> to dismiss</div>
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow">Quick capture for Windows &amp; Android</p>
+      <h1>Catch the thought before it's gone.</h1>
+      <p class="lede">One hotkey opens a blank box. Type, hit save, it's filed by its
+        <strong>#tag</strong> into Obsidian, Logseq, Markdown, or AFFiNE.
+        <strong>Saved on your device first</strong> — it never waits on the network.</p>
+      <div class="hero-cta">
+        <a class="btn" href="https://github.com/CreativeCheebs/offNote/releases">Download for Windows</a>
+        <a class="btn ghost" href="#how">How it works</a>
       </div>
-      <div class="mock-col">
-        <div class="mock-window">
-          <div class="mock-titlebar"><span></span><span></span><span></span></div>
-          <div class="mock-editor">Pick up the dry cleaning <span class="tag">#errand</span><span class="caret"></span></div>
-          <div class="mock-status">saved ✓</div>
-        </div>
-        <p class="mock-caption">modeled on the real capture window (src/index.html)</p>
-      </div>
+      <p class="hero-note"><kbd>Alt</kbd> + <kbd>Space</kbd> to open &nbsp;·&nbsp; <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to save &nbsp;·&nbsp; <kbd>Esc</kbd> to hide</p>
     </div>
-  </section>
-
-  <section class="page" id="p2">
-    <div class="inner">
-      <p class="kicker">where a tag sends it</p>
-      <h2>One router, one note, out to wherever it's tagged for.</h2>
-      <div class="router-stage">
-        <div class="router-node">
-          <div class="title">Router</div>
-          <div class="sub">matches #tag → destination</div>
-        </div>
-        <div class="branches">
-          <div class="branch">
-            <svg viewBox="0 0 34 16"><path d="M0 8H30M23 1l7 7-7 7" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
-            <div class="branch-card md">
-              <div class="top"><span class="dot"></span><span class="name">Markdown file</span><span class="chip">#work</span></div>
-              <div class="note">Plain files — also readable straight in <b>Obsidian</b> and <b>Logseq</b>.</div>
-            </div>
+    <div>
+      <div class="capture" role="group" aria-label="Try the capture box">
+        <div class="capture-inner">
+          <div class="eyebrow-line">QUICK CAPTURE</div>
+          <div class="capture-editor" id="heroEditor" contenteditable="true" role="textbox"
+               aria-label="Capture box demo. Type a note, use hash tags." spellcheck="false"></div>
+          <div class="capture-foot">
+            <span class="capture-status" id="heroStatus">Type something, then save it.</span>
+            <span class="capture-route" id="heroRoute"></span>
           </div>
-          <div class="branch">
-            <svg viewBox="0 0 34 16"><path d="M0 8H30M23 1l7 7-7 7" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
-            <div class="branch-card affine">
-              <div class="top"><span class="dot"></span><span class="name">AFFiNE workspace</span><span class="chip">no tag</span></div>
-              <div class="note">Your default, for whatever doesn't need sorting.</div>
-            </div>
+          <div class="capture-actions">
+            <button class="chipbtn primary" id="heroSave" type="button">Save note</button>
+            <button class="chipbtn" id="heroClear" type="button">Clear</button>
           </div>
         </div>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section class="page" id="p3">
-    <div class="inner p3-grid">
-      <div class="phone">
-        <div class="notch"></div>
-        <div class="phone-placeholder">screenshot coming soon</div>
-      </div>
-      <div>
-        <p class="kicker">on android, for now</p>
-        <h2>A minimal app: open it, write, save.</h2>
-        <p class="lede">No lockscreen capture yet — that's a harder permission to get right on Android than it sounds. For now it's exactly what it sounds like: open the app, jot the note, it's saved and routed like everywhere else.</p>
+<!-- ============ CAPTURE ============ -->
+<section id="capture">
+  <div class="wrap feature-grid">
+    <div class="reveal">
+      <p class="eyebrow">Capture</p>
+      <h2>One hotkey, zero friction.</h2>
+      <p><strong>Alt+Space</strong> opens the box wherever you are. Save with
+        <strong>Ctrl+Enter</strong>, dismiss with <strong>Esc</strong> — the window
+        follows your mouse across monitors, so it's always where you're looking.</p>
+      <p>Half-typed text <strong>survives a restart</strong>: an interrupted note is
+        waiting for you when you come back, and only one copy of the app ever runs.</p>
+    </div>
+    <div class="card reveal">
+      <h3>Built for interrupted brains</h3>
+      <p>Unsaved text is written to a draft the moment you pause typing. Crash, reboot,
+        accidental Esc — the thought is still there.</p>
+      <div class="cutout">ALT + SPACE TO OPEN &nbsp;·&nbsp; CTRL + ENTER TO SAVE &nbsp;·&nbsp; ESC TO HIDE</div>
+      <div class="cutout"><span class="hl">Draft from 14:32</span> — restored after restart</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ROUTING ============ -->
+<section id="routing">
+  <div class="wrap feature-grid flip">
+    <div class="reveal">
+      <p class="eyebrow">Tag routing</p>
+      <h2>The #tag is the filing cabinet.</h2>
+      <p>No folders to pick, no dialogs. Write <strong>#work</strong> and the note lands
+        in your work vault; write nothing and it goes to your default. You define the
+        map once in Settings — try it below.</p>
+      <div class="capture" style="margin-top:20px">
+        <div class="capture-inner">
+          <div class="capture-editor" id="routeEditor" contenteditable="true" role="textbox"
+               aria-label="Routing playground. Type a note with a tag." spellcheck="false"></div>
+          <div class="dest-chips" id="routeChips">
+            <span class="dest" data-tags="work">Obsidian vault · #work</span>
+            <span class="dest" data-tags="log">Logseq graph · #log</span>
+            <span class="dest" data-default="1">AFFiNE · default</span>
+          </div>
+        </div>
       </div>
     </div>
-  </section>
+    <div class="card reveal">
+      <h3>One note, exactly where it's tagged for</h3>
+      <p>Markdown and Obsidian notes append to a daily file, Logseq to its journal,
+        AFFiNE through a small self-hosted bridge — all in the same
+        <strong>- HH:mm:ss</strong> bullet format on both apps.</p>
+      <div class="cutout">call the dentist <span class="hl">#work</span><br>→ <span class="ok">Obsidian · 2026-11-30.md</span></div>
+      <div class="cutout">morning pages, no tag<br>→ <span class="ok">AFFiNE · today's journal</span></div>
+    </div>
+  </div>
+</section>
 
-  <section class="page" id="p4">
-    <div class="inner">
-      <p class="kicker">why this exists, not another one</p>
-      <h2>Keep, Notes, OneNote — good apps. Never <em style="color:var(--accent); font-style:italic;">on</em> when you need them.</h2>
-      <p class="lede">
-        None of them open with a global hotkey, and on Windows especially, none
-        are truly on-demand — you still have to go find them first. For an ADHD
-        brain that's the whole failure mode: leaving the screen you're on to go
-        note something down.
-      </p>
-      <div class="closing-note">
-        built after years of trying to make this click, by someone who has it —
-        connectors target <b>open-source</b> note apps first, fewer surfaces to
-        break · Android and Windows ship today, iOS and macOS are next
+<!-- ============ OUTBOX ============ -->
+<section id="outbox">
+  <div class="wrap feature-grid">
+    <div class="reveal">
+      <p class="eyebrow">Outbox</p>
+      <h2>Sent is a promise, not a hope.</h2>
+      <p>Every note lands in a <strong>local outbox first</strong>, then delivers in the
+        background. If the network or your server is down, the note waits —
+        <strong>Queued</strong>, then <strong>Retrying</strong> — and goes out on its own.
+        Nothing is ever lost to a failed send.</p>
+      <div class="card" style="margin-top:20px">
+        <table class="outbox-demo" aria-label="Outbox demo">
+          <thead><tr><th>Saved</th><th>Status</th><th>Note</th></tr></thead>
+          <tbody id="outboxBody"></tbody>
+        </table>
+        <div class="outbox-more">
+          <button class="chipbtn" id="outboxRetry" type="button">Retry now</button>
+          <button class="chipbtn" id="outboxMoreBtn" type="button">Load 20 more</button>
+          <span id="outboxCount"></span>
+        </div>
       </div>
     </div>
-  </section>
+    <div class="card reveal">
+      <h3>Honest status, in plain language</h3>
+      <p>The outbox shows the last 20 notes with a clear state each — delivered,
+        waiting, or retrying with the reason one tap away. Older notes load
+        twenty at a time, or all at once.</p>
+      <div class="cutout"><span class="ok">Delivered</span> — filed in your vault</div>
+      <div class="cutout"><span class="warn">Retrying</span> — sidecar unreachable, will try again</div>
+    </div>
+  </div>
+</section>
 
-</div>
+<!-- ============ HOW IT WORKS ============ -->
+<section id="how">
+  <div class="wrap">
+    <p class="eyebrow reveal">How it works</p>
+    <h2 class="reveal">Three steps, about two seconds.</h2>
+    <div class="flow reveal" id="flowStrip" aria-hidden="true">
+      <div class="flow-node"><b>1 · Capture</b><small>Alt+Space, type, save</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-node"><b>2 · Saved locally</b><small>SQLite / Room outbox</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-node"><b>3 · Delivered</b><small>routed by #tag, retried</small></div>
+    </div>
+    <div class="steps">
+      <div class="step reveal"><span class="num">1</span><h3>Capture</h3><p>A global hotkey on Windows, a lockscreen reply on Android. Type and save — done.</p></div>
+      <div class="step reveal"><span class="num">2</span><h3>Saved locally</h3><p>The note hits the on-device outbox before anything touches the network.</p></div>
+      <div class="step reveal"><span class="num">3</span><h3>Delivered</h3><p>Tags pick the destination; failures stay retryable until they land.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ANDROID ============ -->
+<section id="android">
+  <div class="wrap phone-row">
+    <div class="phone reveal" role="group" aria-label="Android capture demo">
+      <div class="phone-screen">
+        <div class="phone-notch"></div>
+        <div class="phone-body">
+          <div class="phone-title">Quick note</div>
+          <div class="phone-note" id="phoneNote">Idea: rooftop tomatoes <span class="tag">#garden</span></div>
+          <button class="phone-btn" id="phoneSave" type="button">Save note</button>
+          <div class="phone-saved" id="phoneSaved"></div>
+          <div class="phone-list"><div>14:32 · Idea: rooftop tomatoes #garden</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="reveal">
+      <p class="eyebrow">Android</p>
+      <h2>Capture from the lock screen.</h2>
+      <p>A persistent notification with a reply box saves a note <strong>without
+        unlocking</strong>, plus a home-screen widget and a Quick Settings tile.
+        <strong>Voice and ink</strong> notes work the same way — saved locally, routed by tag.</p>
+      <ul class="checks">
+        <li><strong>QR setup:</strong> scan the code on the desktop to fill the whole config.</li>
+        <li><strong>Encrypted config</strong> and a structured Settings screen, no raw YAML.</li>
+        <li><strong>Draft auto-save</strong> if the app leaves the screen mid-thought.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PRIVACY ============ -->
+<section id="privacy">
+  <div class="wrap">
+    <p class="eyebrow reveal">Private by design</p>
+    <h2 class="reveal">Your notes stay yours.</h2>
+    <p class="lede reveal">No account, no cloud in between. Notes live on your device and go
+      straight to <strong>your folders and your self-hosted AFFiNE</strong> — reachable
+      only inside your own network. Open source under
+      <strong>Apache-2.0</strong>, so you never have to take that on trust.</p>
+    <div class="cols2">
+      <div class="card reveal"><h3>Local-first</h3><p>Save never waits on the network, and delivery retries until it lands. Your data doesn't depend on our servers — there aren't any.</p></div>
+      <div class="card reveal"><h3>A tool, not a treadmill</h3><p>No streaks, no badges, no overdue counters, no AI sorting. Offnote is a fast capture box, and it stays one.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FINAL CTA ============ -->
+<section class="final">
+  <div class="wrap">
+    <h2 class="reveal">Your next thought is 20 seconds away.</h2>
+    <p class="lede reveal" style="margin:0 auto 28px; text-align:center">Free and open source. Windows and Android today.</p>
+    <div class="hero-cta reveal">
+      <a class="btn" href="https://github.com/CreativeCheebs/offNote/releases">Download for Windows</a>
+      <a class="btn ghost" href="https://github.com/CreativeCheebs/offNote">Star on GitHub</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Offnote — quick capture for Windows &amp; Android.</span>
+    <span class="spacer"></span>
+    <a href="https://github.com/CreativeCheebs/offNote">GitHub</a>
+    <a href="https://github.com/CreativeCheebs/offNote/releases">Releases</a>
+    <a href="https://github.com/CreativeCheebs/offNote/blob/main/LICENSE">Apache-2.0 licence</a>
+  </div>
+</footer>
+
+<script src="app.js"></script>
 </body>
 </html>

@@ -3,11 +3,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QUuid>
 #include <sqlite3.h>
 
 namespace {
 
-// Byte-compatible with src-tauri/src/store.rs and winforms-quicknote/NoteStore.cs.
+// Version 1. Byte-compatible with the notes table every earlier desktop client created; never edit
+// it, add a MigrationStep instead.
 const char kSchema[] =
     "CREATE TABLE IF NOT EXISTS notes ("
     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -36,36 +38,176 @@ bool run(sqlite3 *db, const char *sql, const QList<QString> &args) {
     return rc == SQLITE_DONE;
 }
 
+int userVersion(sqlite3 *db) {
+    sqlite3_stmt *stmt = nullptr;
+    int version = -1;
+    if (sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &stmt, nullptr) == SQLITE_OK && sqlite3_step(stmt) == SQLITE_ROW)
+        version = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    return version;
+}
+
+bool hasNotesTable(sqlite3 *db) {
+    sqlite3_stmt *stmt = nullptr;
+    bool found = false;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes'", -1, &stmt, nullptr) == SQLITE_OK)
+        found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return found;
+}
+
+QString lastError(sqlite3 *db) { return QString::fromUtf8(sqlite3_errmsg(db)); }
+
+// Online copy of the whole database (WAL contents included) to `target`.
+bool backupTo(sqlite3 *db, const QString &target, QString *error) {
+    QFile::remove(target);
+    sqlite3 *copy = nullptr;
+    int rc = sqlite3_open(QFile::encodeName(target), &copy);
+    if (rc == SQLITE_OK) {
+        sqlite3_backup *backup = sqlite3_backup_init(copy, "main", db, "main");
+        if (backup) {
+            rc = sqlite3_backup_step(backup, -1);
+            sqlite3_backup_finish(backup);
+            rc = rc == SQLITE_DONE ? SQLITE_OK : rc;
+        } else {
+            rc = sqlite3_errcode(copy);
+        }
+    }
+    if (rc != SQLITE_OK && error) *error = QStringLiteral("could not back up the note database before upgrading it");
+    if (copy) sqlite3_close(copy);
+    return rc == SQLITE_OK;
+}
+
+// Runs `sql` and stamps `version` in one BEGIN IMMEDIATE transaction. The version is read again
+// inside the transaction, so a second Store opening the same file at once does nothing twice.
+bool applyStep(sqlite3 *db, int version, const QStringList &sql, QString *error) {
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        if (error) *error = lastError(db);
+        return false;
+    }
+    bool ok = true;
+    if (userVersion(db) < version) {
+        for (const QString &statement : sql) {
+            ok = sqlite3_exec(db, statement.toUtf8().constData(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            if (!ok) break;
+        }
+        if (ok) ok = sqlite3_exec(db, QStringLiteral("PRAGMA user_version = %1").arg(version).toUtf8().constData(),
+                                  nullptr, nullptr, nullptr) == SQLITE_OK;
+    }
+    if (ok) ok = sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK;
+    if (!ok) {
+        if (error) *error = lastError(db);
+        sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    return ok;
+}
+
 }  // namespace
+
+QList<MigrationStep> storeMigrations() {
+    return {{1, {QString::fromLatin1(kSchema)}},
+            {2, {"ALTER TABLE notes ADD COLUMN uuid TEXT",
+                 "ALTER TABLE notes ADD COLUMN synced INTEGER NOT NULL DEFAULT 0",
+                 "CREATE UNIQUE INDEX IF NOT EXISTS index_notes_uuid ON notes(uuid)",
+                 "CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"}}};
+}
+
+// Gives every pre-sync row a random UUID so the whole history uploads once.
+bool backfillUuids(sqlite3 *db) {
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT id FROM notes WHERE uuid IS NULL", -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    QList<qint64> ids;
+    while (sqlite3_step(stmt) == SQLITE_ROW) ids.append(sqlite3_column_int64(stmt, 0));
+    sqlite3_finalize(stmt);
+    for (qint64 id : ids) {
+        const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (!run(db, "UPDATE notes SET uuid = ?1 WHERE id = ?2", {uuid, QString::number(id)})) return false;
+    }
+    return true;
+}
 
 Store::~Store() {
     if (db) sqlite3_close(db);
 }
 
-bool Store::open(const QString &path, QString *error) {
+bool Store::open(const QString &path, QString *error) { return open(path, storeMigrations(), error); }
+
+bool Store::open(const QString &path, const QList<MigrationStep> &steps, QString *error) {
     QDir().mkpath(QFileInfo(path).absolutePath());
-    int rc = sqlite3_open(QFile::encodeName(path), &db);
-    if (rc == SQLITE_OK) {
-        sqlite3_busy_timeout(db, 5000);
-        rc = sqlite3_exec(db, "PRAGMA journal_mode=WAL;", nullptr, nullptr, nullptr);
-    }
-    if (rc == SQLITE_OK) rc = sqlite3_exec(db, kSchema, nullptr, nullptr, nullptr);
-    if (rc != SQLITE_OK) {
-        if (error) *error = db ? QString::fromUtf8(sqlite3_errmsg(db)) : QStringLiteral("could not open the note database");
+    blocked.clear();
+    const int latest = steps.isEmpty() ? 0 : steps.last().version;
+    auto fail = [&](const QString &why) {
+        if (error) *error = why.isEmpty() ? QStringLiteral("could not open the note database") : why;
         if (db) sqlite3_close(db);
         db = nullptr;
         return false;
+    };
+    if (sqlite3_open(QFile::encodeName(path), &db) != SQLITE_OK) return fail(db ? lastError(db) : QString());
+    sqlite3_busy_timeout(db, 5000);
+
+    // Read the version before touching anything, so a newer database is never written to.
+    int current = userVersion(db);
+    if (current < 0) return fail(lastError(db));
+    if (current > latest) {
+        sqlite3_close(db);
+        db = nullptr;
+        if (sqlite3_open_v2(QFile::encodeName(path), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK)
+            return fail(db ? lastError(db) : QString());
+        sqlite3_busy_timeout(db, 5000);
+        blocked = QStringLiteral("This database is from a newer Offnote (version %1). Update Offnote; notes cannot be "
+                                 "saved or delivered by this version.").arg(current);
+        if (error) *error = blocked;
+        return true;
     }
+
+    if (sqlite3_exec(db, "PRAGMA journal_mode=WAL;", nullptr, nullptr, nullptr) != SQLITE_OK) return fail(lastError(db));
+    {
+        // Which columns exist decides which SELECTs are safe below.
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db, "PRAGMA table_info(notes)", -1, &stmt, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                const QString name = QString::fromUtf8(reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1)));
+                if (name == "uuid") { syncCols = true; break; }
+            }
+        }
+        sqlite3_finalize(stmt);
+    }
+    // An existing outbox from before versioning: the notes table is version 1 as it stands.
+    if (current == 0 && hasNotesTable(db)) {
+        QString why;
+        if (!applyStep(db, 1, {}, &why)) return fail(why);
+        current = userVersion(db);
+    }
+    for (const MigrationStep &step : steps) {
+        if (step.version <= current) continue;
+        QString why;
+        // A fresh database has nothing to lose; an existing one is copied first.
+        if (current >= 1 && !backupTo(db, path + QStringLiteral(".bak-v%1").arg(current), &why)) return fail(why);
+        if (!applyStep(db, step.version, step.sql, &why)) return fail(why);
+        current = userVersion(db);
+    }
+    if (blocked.isEmpty() && current >= 2 && !backfillUuids(db)) return fail(lastError(db));
+    // Recompute after migrating: the table may have gained the columns above.
+    if (blocked.isEmpty() && current >= 2) syncCols = true;
     return true;
+}
+
+bool Store::write(const char *sql, const QList<QString> &args, QString *error) {
+    if (!blocked.isEmpty()) {
+        if (error) *error = blocked;
+        return false;
+    }
+    const bool ok = run(db, sql, args);
+    if (!ok && error) *error = QString::fromUtf8(sqlite3_errmsg(db));
+    return ok;
 }
 
 bool Store::insert(const QString &createdAt, const QString &data, const QString &tags, const QString &targets,
                    const QString &source, QString *error) {
-    const bool ok = run(db,
-                        "INSERT INTO notes (created_at,data,tags,targets,processed,source) VALUES (?1,?2,?3,?4,0,?5)",
-                        {createdAt, data, tags, targets, source});
-    if (!ok && error) *error = QString::fromUtf8(sqlite3_errmsg(db));
-    return ok;
+    const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    return write("INSERT INTO notes (created_at,data,tags,targets,processed,source,uuid,synced) VALUES (?1,?2,?3,?4,0,?5,?6,0)",
+                 {createdAt, data, tags, targets, source, uuid}, error);
 }
 
 QList<NoteRow> Store::query(const char *sql, int limit) {
@@ -83,6 +225,10 @@ QList<NoteRow> Store::query(const char *sql, int limit) {
         r.processed = sqlite3_column_int(stmt, 5) != 0;
         r.error = text(stmt, 6);
         r.source = text(stmt, 7);
+        if (sqlite3_column_count(stmt) > 9) {
+            r.uuid = text(stmt, 8);
+            r.synced = sqlite3_column_int(stmt, 9) != 0;
+        }
         rows.append(r);
     }
     sqlite3_finalize(stmt);
@@ -94,7 +240,96 @@ QList<NoteRow> Store::pending() {
 }
 
 QList<NoteRow> Store::recent(int limit) {
-    return query("SELECT id,created_at,data,tags,targets,processed,error,source FROM notes ORDER BY id DESC LIMIT ?1", limit);
+    // A limit of 0 or less means all rows; kept explicit so callers never
+    // depend on what an unbound LIMIT parameter does. Older files (and a
+    // newer app's database opened read-only) may lack the sync columns.
+    const char *cols = syncCols
+        ? "id,created_at,data,tags,targets,processed,error,source,uuid,synced"
+        : "id,created_at,data,tags,targets,processed,error,source";
+    const QByteArray ordered = QByteArray("SELECT ") + cols + " FROM notes ORDER BY id DESC";
+    if (limit <= 0)
+        return query(ordered.constData(), 0);
+    return query((ordered + " LIMIT ?1").constData(), limit);
+}
+
+QList<NoteRow> Store::unsynced(int limit) {
+    // Finished text rows this device made but the hub hasn't confirmed.
+    // Drafts are separate rows only while being typed; anything reaching
+    // insert() is a finished note.
+    if (limit <= 0) limit = 200;
+    const QByteArray sql =
+        "SELECT id,created_at,data,tags,targets,processed,error,source,uuid,synced FROM notes WHERE synced = 0 AND uuid IS NOT NULL AND uuid <> '' ORDER BY id LIMIT ?1";
+    QList<NoteRow> rows;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql.constData(), -1, &stmt, nullptr) != SQLITE_OK) return rows;
+    sqlite3_bind_int(stmt, 1, limit);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        NoteRow r;
+        r.id = sqlite3_column_int64(stmt, 0);
+        r.createdAt = text(stmt, 1);
+        r.data = text(stmt, 2);
+        r.tags = text(stmt, 3);
+        r.targets = text(stmt, 4);
+        r.processed = sqlite3_column_int(stmt, 5) != 0;
+        r.error = text(stmt, 6);
+        r.source = text(stmt, 7);
+        r.uuid = text(stmt, 8);
+        r.synced = false;
+        rows.append(r);
+    }
+    sqlite3_finalize(stmt);
+    return rows;
+}
+
+bool Store::markSynced(const QList<qint64> &ids) {
+    if (ids.isEmpty()) return true;
+    QList<QString> args;
+    QString sql = "UPDATE notes SET synced = 1 WHERE id IN (";
+    for (int i = 0; i < ids.size(); ++i) {
+        sql += (i ? ",?" : "?") + QString::number(i + 1);
+        args.append(QString::number(ids[i]));
+    }
+    sql += ")";
+    return write(sql.toUtf8().constData(), args);
+}
+
+QString Store::syncWatermark() {
+    sqlite3_stmt *stmt = nullptr;
+    QString value;
+    if (sqlite3_prepare_v2(db, "SELECT value FROM sync_state WHERE key = 'watermark'", -1, &stmt, nullptr) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW)
+        value = text(stmt, 0);
+    sqlite3_finalize(stmt);
+    return value;
+}
+
+bool Store::setSyncWatermark(const QString &value) {
+    return write("INSERT INTO sync_state (key, value) VALUES ('watermark', ?1) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 {value});
+}
+
+QString Store::syncOwner() {
+    sqlite3_stmt *stmt = nullptr;
+    QString value;
+    if (sqlite3_prepare_v2(db, "SELECT value FROM sync_state WHERE key = 'owner'", -1, &stmt, nullptr) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW) value = text(stmt, 0);
+    sqlite3_finalize(stmt);
+    return value;
+}
+
+bool Store::setSyncOwner(const QString &value) {
+    return write("INSERT INTO sync_state (key, value) VALUES ('owner', ?1) ON CONFLICT(key) DO NOTHING", {value});
+}
+
+int Store::totalCount() {
+    sqlite3_stmt *stmt = nullptr;
+    int count = 0;
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM notes", -1, &stmt, nullptr) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW)
+        count = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    return count;
 }
 
 int Store::pendingCount() {
@@ -118,14 +353,20 @@ int Store::failedCount() {
 }
 
 bool Store::markProcessed(qint64 id, const QString &processedAt) {
-    return run(db, "UPDATE notes SET processed = 1, processed_at = ?1, error = NULL WHERE id = ?2",
-               {processedAt, QString::number(id)});
+    return write("UPDATE notes SET processed = 1, processed_at = ?1, error = NULL WHERE id = ?2",
+                 {processedAt, QString::number(id)});
 }
 
 bool Store::markError(qint64 id, const QString &error) {
-    return run(db, "UPDATE notes SET error = ?1 WHERE id = ?2", {error, QString::number(id)});
+    return write("UPDATE notes SET error = ?1 WHERE id = ?2", {error, QString::number(id)});
 }
 
 bool Store::updateTargets(qint64 id, const QString &targets) {
-    return run(db, "UPDATE notes SET targets = ?1 WHERE id = ?2", {targets, QString::number(id)});
+    return write("UPDATE notes SET targets = ?1 WHERE id = ?2", {targets, QString::number(id)});
+}
+
+bool Store::insertPulled(const QString &createdAt, const QString &data, const QString &tags, const QString &uuid, QString *error) {
+    return write("INSERT OR IGNORE INTO notes (created_at,data,tags,targets,processed,source,uuid,synced) "
+                 "VALUES (?1,?2,?3,?4,1,?5,?6,1)",
+                 {createdAt, data, tags, QString(), QStringLiteral("sync"), uuid}, error);
 }

@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Offnote Redesign Mockup</title>
+<!-- Self-contained. Uses the system font stack the apps will actually ship (spec §3.2, Phase 1). -->
+<style>
+  /* ---------- page chrome (not part of the product) ---------- */
+  :root {
+    --page-bg: #E9EBE7; --page-fg: #1C1F1E; --page-mute: #4E5552; --page-line: #CDD2CE; --page-accent: #2F6B5F;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page-bg: #0B0D0C; --page-fg: #E2E4E1; --page-mute: #BEC6C2; --page-line: #2A2F2C; --page-accent: #93D3C2; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--page-bg); color: var(--page-fg); padding: 32px 16px 80px; overflow-x: hidden;
+  }
+  .page-head, .sec { max-width: 1240px; margin: 0 auto; }
+  .page-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+  .page-head h1 span { color: var(--page-accent); }
+  .page-head p { color: var(--page-mute); font-size: 14px; line-height: 1.55; margin-top: 8px; max-width: 820px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .sw { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--page-mute); padding: 4px 10px 4px 4px; border: 1px solid var(--page-line); border-radius: 999px; }
+  .sw i { width: 20px; height: 20px; border-radius: 50%; display: block; border: 1px solid rgba(0,0,0,.08); }
+  .sec { margin-top: 48px; }
+  .sec > h2 { font-size: 20px; font-weight: 700; }
+  .sec > p { color: var(--page-mute); font-size: 13.5px; margin: 4px 0 20px; max-width: 820px; line-height: 1.5; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .fw { display: flex; flex-direction: column; gap: 8px; }
+  .fl { font-size: 12px; font-weight: 600; color: var(--page-mute); }
+  .notes-list-review { margin-top: 12px; font-size: 13px; color: var(--page-mute); line-height: 1.6; padding-left: 18px; max-width: 820px; }
+
+  /* ---------- tokens (spec §3.1, pasted verbatim) ---------- */
+  .light {
+    --primary:#2F6B5F; --on-primary:#FFFFFF; --primary-container:#CDE8DF; --on-primary-container:#0B2F28;
+    --secondary:#56625E; --secondary-container:#DCE5E1; --on-secondary-container:#142420;
+    --tertiary:#7A5900; --on-tertiary:#FFFFFF; --tertiary-container:#FCE7AE; --on-tertiary-container:#2A1D00;
+    --error:#B3412E; --error-container:#F9DCD5; --on-error-container:#3F0E06;
+    --surface:#F6F6F3; --on-surface:#1C1F1E; --surface-variant:#E2E5E1; --on-surface-variant:#4E5552;
+    --outline:#7A817D; --border:#CDD2CE; --inverse-surface:#2E3230; --inverse-on-surface:#EFF1EE;
+    --surface-lowest:#FFFFFF; --surface-container-low:#F1F2EE; --surface-container:#ECEDE9;
+    --surface-container-high:#E6E8E3; --surface-container-highest:#E0E3DE;
+    --on-secondary:#FFFFFF; --on-error:#FFFFFF; --surface-dim:#D8DBD6; --surface-bright:#F6F6F3; --scrim:#000000;
+    --card:#FFFFFF; --success:#2E7D4F; --success-container:#D4EEDC; --on-success-container:#0A2E17;
+    --card-border: 1px solid var(--border);
+    --shadow-1: 0 1px 2px rgba(28,31,30,.06), 0 1px 3px rgba(28,31,30,.10);
+    --shadow-2: 0 2px 4px rgba(28,31,30,.08), 0 8px 20px -6px rgba(28,31,30,.18);
+    color-scheme: light;
+  }
+  .dark {
+    --primary:#93D3C2; --on-primary:#00382F; --primary-container:#1E4F45; --on-primary-container:#C9EDE3;
+    --secondary:#BAC9C3; --secondary-container:#34433F; --on-secondary-container:#D6E5DF;
+    --tertiary:#EFC459; --on-tertiary:#402D00; --tertiary-container:#4D3A06; --on-tertiary-container:#FCE7AE;
+    --error:#F4AB9C; --error-container:#6E2618; --on-error-container:#FFDAD2;
+    --surface:#121514; --on-surface:#E2E4E1; --surface-variant:#3F4744; --on-surface-variant:#BEC6C2;
+    --outline:#89918D; --border:#3F4744; --inverse-surface:#E2E4E1; --inverse-on-surface:#2E3230;
+    --surface-lowest:#0D100F; --surface-container-low:#1A1D1C; --surface-container:#1E2120;
+    --surface-container-high:#282C2A; --surface-container-highest:#333735;
+    --on-secondary:#24332F; --on-error:#5F1609; --surface-dim:#121514; --surface-bright:#383C3A; --scrim:#000000;
+    --card:#1A1D1C; --success:#86D3A0; --success-container:#1D4A2E; --on-success-container:#C8F0D4;
+    --card-border: 1px solid transparent;
+    --shadow-1: 0 1px 2px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.5);
+    --shadow-2: 0 2px 4px rgba(0,0,0,.5), 0 8px 20px -6px rgba(0,0,0,.6);
+    color-scheme: dark;
+  }
+  .light, .dark { background: var(--surface); color: var(--on-surface); }
+
+  /* ---------- shared atoms ---------- */
+  .ic { width: 20px; height: 20px; fill: currentColor; flex: none; display: block; }
+  .ic.s { width: 16px; height: 16px; }
+  .iconbtn { width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--on-surface-variant); position: relative; border: 0; background: none; }
+  .iconbtn .badge { position: absolute; top: 9px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--tertiary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 20px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-weight: 600; font-size: 14px; line-height: 1; font-family: inherit; border: 0; }
+  .btn.dis { background: color-mix(in srgb, var(--on-surface) 12%, transparent); color: color-mix(in srgb, var(--on-surface) 38%, transparent); }
+  .tonal { background: var(--surface); color: var(--on-tertiary-container); height: 36px; padding: 0 16px; border-radius: 999px; font-weight: 600; font-size: 13.5px; line-height: 1; font-family: inherit; border: 0; display: inline-flex; align-items: center; gap: 8px; }
+  .dark .tonal { background: color-mix(in srgb, var(--on-tertiary-container) 14%, transparent); }
+  .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 8px; background: var(--secondary-container); color: var(--on-secondary-container); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .chip.auto { background: transparent; border: 1px dashed var(--outline); color: var(--on-surface-variant); }
+  .fchip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); color: var(--on-surface-variant); font-size: 13px; font-weight: 500; white-space: nowrap; flex: none; }
+  .fchip.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
+  .fchip .n { font-variant-numeric: tabular-nums; color: var(--tertiary); font-weight: 700; }
+  .meta { font-size: 12px; font-weight: 500; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; }
+  .status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--on-surface-variant); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--outline); }
+  .dot.sent { background: var(--success); } .dot.not { background: var(--tertiary); } .dot.draft { background: transparent; border: 1.5px solid var(--outline); }
+  .status.not { color: var(--tertiary); }
+  .card { background: var(--card); border: var(--card-border); border-radius: 16px; padding: 14px 16px; }
+  .body { font-size: 15px; line-height: 22px; letter-spacing: .1px; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .foot { display: flex; align-items: center; margin-top: 10px; gap: 8px; }
+  .dayhead { font-size: 13px; font-weight: 600; letter-spacing: .1px; color: var(--on-surface-variant); padding: 14px 2px 6px; }
+  .savedpill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--success-container); color: var(--on-success-container); font-size: 12.5px; font-weight: 600; animation: pill 220ms cubic-bezier(.2,0,0,1) both; }
+  @keyframes pill { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .savedpill, .toast { animation: none !important; } }
+
+  /* ---------- phone frame ---------- */
+  .phone { width: 312px; height: 640px; border-radius: 34px; overflow: hidden; border: 6px solid #2A2E2C; box-shadow: 0 16px 40px rgba(0,0,0,.25); display: flex; flex-direction: column; position: relative; flex: none; }
+  .sbar { height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 11.5px; font-weight: 600; flex: none; }
+  .appbar { height: 56px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 16px; flex: none; }
+  .appbar.back { padding-left: 4px; }
+  .appbar h3 { font-size: 20px; font-weight: 600; flex: 1; letter-spacing: 0; }
+  .scr { flex: 1; display: flex; flex-direction: column; padding: 4px 16px 16px; gap: 10px; overflow: hidden; position: relative; }
+  .navbar { height: 18px; display: flex; justify-content: center; align-items: center; flex: none; }
+  .navbar i { width: 108px; height: 4px; border-radius: 4px; background: var(--on-surface); opacity: .35; }
+
+  /* capture composer */
+  .composer { flex: 1; background: var(--card); border: 1px solid var(--primary); border-radius: 20px; box-shadow: var(--shadow-2); display: flex; flex-direction: column; padding: 16px; position: relative; }
+  .composer .top { display: flex; justify-content: flex-end; min-height: 28px; margin: -6px -6px 4px 0; }
+  .composer .text { font-size: 16px; line-height: 24px; flex: 1; letter-spacing: .15px; }
+  .composer .ph { color: var(--on-surface-variant); }
+  .caret { display: inline-block; width: 2px; height: 20px; background: var(--primary); vertical-align: -4px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .tagprev { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--on-surface-variant); padding: 8px 0 10px; }
+  .toolbar { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--border); padding-top: 10px; margin: 0 -6px; }
+  .toolbar .btn { margin-left: auto; height: 44px; padding: 0 24px; }
+  .hint { font-size: 12px; color: var(--on-surface-variant); padding: 0 4px; }
+  .kbd { height: 200px; flex: none; background: var(--surface-container-high); border-top: 1px solid var(--border); display: grid; grid-template-rows: repeat(4, 1fr); gap: 6px; padding: 8px 6px; }
+  .kbd div { display: flex; gap: 5px; }
+  .kbd span { flex: 1; border-radius: 6px; background: var(--surface-lowest); }
+  .dark .kbd span { background: var(--surface-container-highest); }
+
+  /* notes */
+  .search { height: 48px; border-radius: 999px; background: var(--surface-container-high); display: flex; align-items: center; gap: 10px; padding: 0 16px; color: var(--on-surface-variant); font-size: 15px; flex: none; }
+  .chips { display: flex; gap: 8px; overflow: hidden; flex: none; }
+  .banner { background: var(--tertiary-container); color: var(--on-tertiary-container); border-radius: 20px; padding: 14px 16px; font-size: 13.5px; line-height: 19px; display: grid; gap: 10px; flex: none; }
+  .banner .act { display: flex; justify-content: flex-end; }
+  .list { display: flex; flex-direction: column; gap: 8px; overflow: hidden; flex: 1; }
+  .play { width: 40px; height: 40px; border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container); display: flex; align-items: center; justify-content: center; flex: none; }
+  .vrow { display: flex; gap: 12px; align-items: center; }
+  .sub { font-size: 12px; color: var(--on-surface-variant); margin-top: 2px; }
+  .fab { position: absolute; right: 16px; bottom: 16px; height: 56px; padding: 0 20px 0 16px; border-radius: 16px; background: var(--primary-container); color: var(--on-primary-container); display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; box-shadow: var(--shadow-2); }
+
+  /* settings */
+  .sect { font-size: 14px; font-weight: 600; color: var(--primary); padding: 8px 4px 0; }
+  .group { background: var(--surface-container); border-radius: 20px; padding: 4px 0; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .item + .item { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+  .item b { font-weight: 500; font-size: 14.5px; display: block; }
+  .item small { font-size: 12px; color: var(--on-surface-variant); display: block; margin-top: 1px; }
+  .item .grow { flex: 1; min-width: 0; }
+  .rule { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .switch { width: 44px; height: 26px; border-radius: 999px; background: var(--primary); position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; right: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-primary); }
+  .savebar { background: var(--surface-container-high); padding: 12px 16px 14px; display: grid; gap: 8px; flex: none; }
+  .savebar .btn { width: 100%; height: 44px; }
+
+  /* lock-screen */
+  .lockbg { background: linear-gradient(160deg, #1E4F45 0%, #121514 70%) !important; }
+
+  /* ---------- web ---------- */
+  .desk-scroll { overflow-x: auto; border-radius: 14px; box-shadow: 0 16px 40px rgba(0,0,0,.22); max-width: 100%; }
+  .desk { width: 1180px; border-radius: 14px; overflow: hidden; font-size: 15px; }
+  .chrome { height: 34px; background: #2A2E2C; display: flex; align-items: center; gap: 7px; padding: 0 14px; }
+  .chrome i { width: 11px; height: 11px; border-radius: 50%; background: #4A504D; }
+  .chrome span { margin-left: 16px; height: 22px; flex: 0 1 420px; border-radius: 999px; background: #3A3F3C; color: #BEC6C2; font-size: 12px; display: flex; align-items: center; padding: 0 12px; }
+  .topbar { height: 60px; display: flex; align-items: center; gap: 16px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+  .mark { width: 28px; height: 28px; border-radius: 9px; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; font-weight: 800; }
+  .tnav { display: flex; gap: 2px; }
+  .tnav a { padding: 8px 14px; border-radius: 999px; color: var(--on-surface-variant); font-size: 14.5px; text-decoration: none; }
+  .tnav a.on { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 600; }
+  .tuser { margin-left: auto; font-size: 13.5px; color: var(--on-surface-variant); display: flex; gap: 14px; align-items: center; }
+  .tuser a { color: var(--primary); text-decoration: none; font-weight: 500; }
+  .wlay { display: grid; grid-template-columns: 232px minmax(0, 680px); gap: 40px; justify-content: center; padding: 28px 24px 40px; }
+  .side { display: grid; gap: 20px; align-content: start; }
+  .side h4 { font-size: 13px; font-weight: 600; color: var(--on-surface-variant); margin: 0 0 6px 10px; }
+  .vlink { display: block; padding: 9px 12px; border-radius: 999px; font-size: 14.5px; color: var(--on-surface-variant); }
+  .vlink.on { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 600; }
+  .trow { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 12px; font-size: 14px; }
+  .trow input { accent-color: var(--primary); width: 16px; height: 16px; }
+  .trow.on { background: var(--primary-container); color: var(--on-primary-container); font-weight: 600; }
+  .trow .c { margin-left: auto; font-size: 12px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
+  .disc { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; font-size: 14px; color: var(--on-surface-variant); border-top: 1px solid var(--border); }
+  .wmain h1 { font-size: 24px; line-height: 30px; font-weight: 700; margin-bottom: 16px; letter-spacing: -.01em; }
+  .wcomp { background: var(--card); border: 1px solid var(--primary); border-radius: 20px; box-shadow: var(--shadow-2); padding: 16px 18px 12px; position: relative; }
+  .wcomp .text { font-size: 16px; line-height: 24px; min-height: 48px; }
+  .wcomp .tb { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .wcomp .tb .place { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--on-surface-variant); padding: 6px 10px; border-radius: 999px; }
+  .kh { margin-left: auto; font-size: 12px; color: var(--on-surface-variant); }
+  .kh kbd { font-weight: 600; font-size: 11px; line-height: 1; font-family: inherit; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 2px 5px; }
+  .wcomp.collapsed { border-color: var(--border); box-shadow: var(--shadow-1); padding: 14px 18px; }
+  .wcomp.collapsed .text { min-height: 0; color: var(--on-surface-variant); }
+  .wsearch { display: flex; gap: 10px; align-items: center; margin: 18px 0 10px; }
+  .wsearch .search { flex: 1; height: 44px; background: var(--surface-container-high); font-size: 14.5px; }
+  .more { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--primary); font-weight: 500; padding: 8px 10px; }
+  .chipbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .achip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 4px 0 10px; border-radius: 8px; background: var(--secondary-container); color: var(--on-secondary-container); font-size: 13px; font-weight: 500; }
+  .achip b { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
+  .chipbar .clr { margin-left: auto; color: var(--primary); font-size: 13.5px; font-weight: 600; }
+  .wnote { margin-bottom: 8px; padding: 16px 18px 12px; }
+  .wnote .body { font-size: 16px; line-height: 24px; }
+  .wnote.pinned { box-shadow: inset 3px 0 0 var(--primary); }
+  .wfoot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .acts { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity 150ms cubic-bezier(.2,0,0,1); }
+  .wnote:hover .acts, .wnote.hover .acts, .wnote:focus-within .acts { opacity: 1; }
+  .acts span { font-size: 13px; font-weight: 600; color: var(--on-surface-variant); padding: 6px 10px; border-radius: 999px; }
+  .acts span:first-child { background: var(--surface-container-high); color: var(--primary); }
+  .eyebrow { font-size: 13px; font-weight: 600; color: var(--on-surface-variant); margin: 18px 2px 8px; display: flex; align-items: center; gap: 6px; }
+  .resurf { margin-top: 14px; font-size: 14px; color: var(--primary); font-weight: 500; display: inline-flex; gap: 6px; align-items: center; }
+  .paging { font-size: 13.5px; color: var(--on-surface-variant); margin-top: 14px; display: flex; gap: 14px; align-items: center; }
+  .paging a { color: var(--primary); font-weight: 600; text-decoration: none; }
+  .toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--inverse-surface); color: var(--inverse-on-surface); border-radius: 999px; height: 44px; padding: 0 8px 0 18px; display: flex; align-items: center; gap: 16px; font-size: 14px; box-shadow: var(--shadow-2); white-space: nowrap; animation: pill 220ms cubic-bezier(.2,0,0,1) both; }
+  .toast b { color: var(--inverse-on-surface); background: color-mix(in srgb, var(--inverse-on-surface) 14%, transparent); padding: 8px 14px; border-radius: 999px; font-size: 13.5px; }
+  .rel { position: relative; }
+
+  /* web phone */
+  .wphone { width: 375px; border-radius: 28px; overflow: hidden; border: 6px solid #2A2E2C; box-shadow: 0 16px 40px rgba(0,0,0,.25); flex: none; position: relative; }
+  .wphone .topbar { height: 56px; padding: 0 16px; }
+  .wphone .wm { padding: 16px; }
+  .wphone .wm h1 { font-size: 22px; font-weight: 700; margin-bottom: 12px; }
+  .sidepanel { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 16px; background: var(--surface-container); font-size: 14px; font-weight: 600; color: var(--on-surface-variant); }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M9.75 20.85c1.78-.7 1.39-2.63.49-3.85-.89-1.25-2.12-2.11-3.36-2.94A9.8 9.8 0 0 1 4.54 12c-.28-.33-.85-.94-.27-1.06.59-.12 1.61.46 2.13.68.91.38 1.81.82 2.65 1.34l1.01-1.7C8.5 10.23 6.5 9.32 4.64 9.05c-1.06-.16-2.18.06-2.54 1.21-.32.99.19 1.99.77 2.77 1.37 1.83 3.5 2.71 5.09 4.29.34.33.75.72.95 1.18.21.44.16.47-.31.47-1.24 0-2.79-.97-3.8-1.61l-1.01 1.7c1.53.94 4.09 2.41 5.96 1.79zM20.84 5.25c.22-.22.22-.58 0-.79l-1.3-1.3a.56.56 0 0 0-.78 0l-1.02 1.02 2.08 2.08 1.02-1.01zM11 10.92V13h2.08l6.15-6.15-2.08-2.08L11 10.92z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></symbol>
+  <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+</svg>
+
+<header class="page-head">
+  <h1>Offnote redesign: <span>Pine &amp; Marigold</span></h1>
+  <p>This mockup goes with <code>docs/design/REDESIGN-SPEC.md</code>. It uses a single memos-style timeline with Keep-style cards. The composer card is the hero, there is one filled button per screen, and status is a calm dot plus a word. The colors are the exact token hexes from spec §3.1, and the type is the system stack the apps ship in Phase 1. Every frame is static: the hover actions and pills show a single moment.</p>
+  <div class="swatches" aria-label="Key tokens">
+    <span class="sw"><i style="background:#2F6B5F"></i>primary #2F6B5F</span>
+    <span class="sw"><i style="background:#93D3C2"></i>primary dark #93D3C2</span>
+    <span class="sw"><i style="background:#FCE7AE"></i>tertiaryContainer #FCE7AE</span>
+    <span class="sw"><i style="background:#7A5900"></i>tertiary #7A5900</span>
+    <span class="sw"><i style="background:#F6F6F3"></i>surface #F6F6F3</span>
+    <span class="sw"><i style="background:#FFFFFF"></i>card #FFFFFF</span>
+    <span class="sw"><i style="background:#121514"></i>surface dark #121514</span>
+    <span class="sw"><i style="background:#1A1D1C"></i>card dark #1A1D1C</span>
+    <span class="sw"><i style="background:#2E7D4F"></i>success #2E7D4F</span>
+  </div>
+</header>
+
+<!-- ======================= ANDROID: CAPTURE ======================= -->
+<section class="sec">
+  <h2>Android: Capture</h2>
+  <p>The app opens straight into the composer with the keyboard up, so there is nothing to choose before typing. Notes and Settings move to the top bar, and the marigold dot on Notes means some notes haven't been sent. Ink and Voice are vector icon buttons inside the card. <b>Save</b> is the only filled control. After a save, "✓ Saved, sending to #work" shows for 1.8 s, then the field clears and keeps focus.</p>
+  <div class="row">
+    <div class="fw"><span class="fl">Light · typing, tags previewed</span>
+      <div class="phone light">
+        <div class="sbar"><span>9:41</span><span>▴ ◼ 82%</span></div>
+        <div class="appbar"><h3>Offnote</h3>
+          <button class="iconbtn" aria-label="Notes, some not sent yet"><svg class="ic"><use href="#i-list"/></svg><span class="badge"></span></button>
+          <button class="iconbtn" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button></div>
+        <div class="scr">
+          <div class="composer">
+            <div class="text">Ask Priya about the Q1 budget doc before Friday <span style="color:var(--primary)">#work</span><span class="caret"></span></div>
+            <div class="tagprev">Files to <span class="chip">#work</span></div>
+            <div class="toolbar">
+              <button class="iconbtn" aria-label="Ink note"><svg class="ic"><use href="#i-pen"/></svg></button>
+              <button class="iconbtn" aria-label="Voice note"><svg class="ic"><use href="#i-mic"/></svg></button>
+              <button class="btn">Save</button>
+            </div>
+          </div>
+          <div class="hint">Draft kept on this phone</div>
+        </div>
+        <div class="kbd"><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span style="flex:5"></span><span></span></div></div>
+      </div>
+    </div>
+
+    <div class="fw"><span class="fl">Dark · just saved (pill), field cleared</span>
+      <div class="phone dark">
+        <div class="sbar"><span>9:42</span><span>▴ ◼ 82%</span></div>
+        <div class="appbar"><h3>Offnote</h3>
+          <button class="iconbtn" aria-label="Notes, some not sent yet"><svg class="ic"><use href="#i-list"/></svg><span class="badge"></span></button>
+          <button class="iconbtn" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button></div>
+        <div class="scr">
+          <div class="composer">
+            <div class="top"><span class="savedpill" role="status"><svg class="ic s"><use href="#i-check"/></svg>Saved, sending to #work</span></div>
+            <div class="text"><span class="caret"></span><span class="ph">Take a note… #tags file it</span></div>
+            <div class="toolbar">
+              <button class="iconbtn" aria-label="Ink note"><svg class="ic"><use href="#i-pen"/></svg></button>
+              <button class="iconbtn" aria-label="Voice note"><svg class="ic"><use href="#i-mic"/></svg></button>
+              <button class="btn dis" disabled>Save</button>
+            </div>
+          </div>
+        </div>
+        <div class="kbd"><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span style="flex:5"></span><span></span></div></div>
+      </div>
+    </div>
+
+    <div class="fw"><span class="fl">Dark · lock-screen quick capture</span>
+      <div class="phone dark lockbg">
+        <div class="sbar" style="color:#E2E4E1"><span>9:43</span><span>🔒</span></div>
+        <div class="appbar back" style="color:#E2E4E1"><button class="iconbtn" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button><h3>Quick note</h3></div>
+        <div class="scr">
+          <div class="composer">
+            <div class="text">Idea: batch the grocery run with the pharmacy pickup <span style="color:var(--primary)">#home</span><span class="caret"></span></div>
+            <div class="tagprev">Files to <span class="chip">#home</span></div>
+            <div class="toolbar">
+              <button class="iconbtn" aria-label="Ink note"><svg class="ic"><use href="#i-pen"/></svg></button>
+              <button class="iconbtn" aria-label="Voice note"><svg class="ic"><use href="#i-mic"/></svg></button>
+              <button class="btn">Save</button>
+            </div>
+          </div>
+          <div class="hint" style="color:#BEC6C2">Saving closes this. Unlock to see your notes.</div>
+        </div>
+        <div class="kbd"><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span style="flex:5"></span><span></span></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= ANDROID: NOTES ======================= -->
+<section class="sec">
+  <h2>Android: Notes</h2>
+  <p>A day-grouped timeline with sticky headers, search, and no more than 6 single-select filter chips. When some notes haven't been sent, one marigold banner with one button ("Try again") replaces the per-card red chips. Each card ends in a quiet status: a dot plus a word. Tapping a card expands it to show the detail (where the note goes, or why it hasn't been sent). The "New note" FAB returns to capture.</p>
+  <div class="row">
+    <div class="fw"><span class="fl">Light · with not-sent banner</span>
+      <div class="phone light">
+        <div class="sbar"><span>9:44</span><span>▴ ◼ 81%</span></div>
+        <div class="appbar back"><button class="iconbtn" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button><h3>Notes</h3></div>
+        <div class="scr">
+          <div class="search"><svg class="ic"><use href="#i-search"/></svg>Search notes</div>
+          <div class="chips"><span class="fchip on"><svg class="ic s"><use href="#i-check"/></svg>All</span><span class="fchip">Not sent <span class="n">2</span></span><span class="fchip">Voice</span><span class="fchip">#work</span></div>
+          <div class="banner" role="status">Some notes haven't been sent yet. They're safe on this phone.
+            <div class="act"><button class="tonal"><svg class="ic s"><use href="#i-refresh"/></svg>Try again</button></div></div>
+          <div class="list">
+            <div class="dayhead">Today</div>
+            <div class="card"><div class="body">Ask Priya about the Q1 budget doc before Friday</div>
+              <div class="tags"><span class="chip">#work</span></div>
+              <div class="foot"><span class="meta">9:41</span><span class="status not"><i class="dot not"></i>Not sent</span></div></div>
+            <div class="card"><div class="vrow"><span class="play" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></span>
+              <div><div class="body">Remember the name of that podcast about sleep…</div><div class="sub">Words written down</div></div></div>
+              <div class="foot"><span class="meta"><svg class="ic s"><use href="#i-mic"/></svg>8:15</span><span class="status"><i class="dot sent"></i>Sent</span></div></div>
+          </div>
+          <div class="fab"><svg class="ic"><use href="#i-edit"/></svg>New note</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw"><span class="fl">Dark · all good, expanded card</span>
+      <div class="phone dark">
+        <div class="sbar"><span>9:44</span><span>▴ ◼ 81%</span></div>
+        <div class="appbar back"><button class="iconbtn" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button><h3>Notes</h3></div>
+        <div class="scr">
+          <div class="search"><svg class="ic"><use href="#i-search"/></svg>Search notes</div>
+          <div class="chips"><span class="fchip on"><svg class="ic s"><use href="#i-check"/></svg>All</span><span class="fchip">Ink</span><span class="fchip">#idea</span><span class="fchip">#home</span></div>
+          <div class="list">
+            <div class="dayhead">Today</div>
+            <div class="card"><div class="body">Batch the grocery run with the pharmacy pickup</div>
+              <div class="tags"><span class="chip">#home</span></div>
+              <div class="foot"><span class="meta">9:43</span><span class="status"><i class="dot"></i>Waiting</span></div>
+              <div class="sub" style="margin-top:6px">Will send to home-notes</div></div>
+            <div class="dayhead">Yesterday</div>
+            <div class="card"><div class="body">Ink note</div>
+              <div class="foot"><span class="meta"><svg class="ic s"><use href="#i-pen"/></svg>21:40</span><span class="status"><i class="dot sent"></i>Sent</span></div></div>
+            <div class="card"><div class="body">What if the reading list lived in the same place as the inbox?</div>
+              <div class="tags"><span class="chip">#idea</span></div>
+              <div class="foot"><span class="meta">18:02</span><span class="status"><i class="dot draft"></i>Draft</span></div></div>
+          </div>
+          <div class="fab"><svg class="ic"><use href="#i-edit"/></svg>New note</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw"><span class="fl">Light · empty</span>
+      <div class="phone light">
+        <div class="sbar"><span>9:44</span><span>▴ ◼ 81%</span></div>
+        <div class="appbar back"><button class="iconbtn" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button><h3>Notes</h3></div>
+        <div class="scr" style="align-items:center;justify-content:center;text-align:center;gap:12px">
+          <span style="width:56px;height:56px;border-radius:50%;background:var(--surface-container-high);display:flex;align-items:center;justify-content:center;color:var(--on-surface-variant)"><svg class="ic"><use href="#i-edit"/></svg></span>
+          <div style="font-size:16px;font-weight:600">Nothing here yet</div>
+          <div style="font-size:14px;color:var(--on-surface-variant);max-width:220px">Notes you save show up here, newest first.</div>
+          <button class="btn">Write a note</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= ANDROID: SETTINGS ======================= -->
+<section class="sec">
+  <h2>Android: Settings</h2>
+  <p>Groups are ordered by how often they are used, with sentence-case titles in pine and each group in its own card. The Save bar slides in only when something has changed. The fields, validation and dialogs stay the same; only the presentation changes.</p>
+  <div class="row">
+    <div class="fw"><span class="fl">Light · unsaved change</span>
+      <div class="phone light">
+        <div class="sbar"><span>9:45</span><span>▴ ◼ 80%</span></div>
+        <div class="appbar back"><button class="iconbtn" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button><h3>Settings<small style="display:block;font-size:12px;font-weight:500;color:var(--on-surface-variant)">Unsaved changes</small></h3></div>
+        <div class="scr" style="gap:8px">
+          <div class="sect">Where notes go</div>
+          <div class="group">
+            <div class="item"><div class="grow rule"><span class="chip">#work</span><svg class="ic s" style="color:var(--on-surface-variant)"><use href="#i-right"/></svg><b>AFFiNE · Work</b></div></div>
+            <div class="item"><div class="grow rule"><span class="chip">#home</span><svg class="ic s" style="color:var(--on-surface-variant)"><use href="#i-right"/></svg><b>Markdown · home-notes</b></div></div>
+            <div class="item"><div class="grow"><b style="color:var(--primary)">Add tag rule</b></div></div>
+          </div>
+          <div class="sect">Sync</div>
+          <div class="group"><div class="item"><div class="grow"><b>Signed in to 192.168.0.8</b><small>Last sync 2 min ago</small></div></div></div>
+          <div class="sect">Lock screen</div>
+          <div class="group"><div class="item"><div class="grow"><b>Capture from lock screen</b><small>Notification stays ready</small></div><span class="switch"></span></div></div>
+        </div>
+        <div class="savebar"><span class="hint">Ready to save.</span><button class="btn">Save</button></div>
+      </div>
+    </div>
+    <div class="fw"><span class="fl">Dark · nothing changed (no save bar)</span>
+      <div class="phone dark">
+        <div class="sbar"><span>9:45</span><span>▴ ◼ 80%</span></div>
+        <div class="appbar back"><button class="iconbtn" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button><h3>Settings</h3></div>
+        <div class="scr" style="gap:8px">
+          <div class="sect">Voice to text</div>
+          <div class="group"><div class="item"><div class="grow"><b>Write down words</b><small>Ask after each recording</small></div><svg class="ic" style="color:var(--on-surface-variant)"><use href="#i-down"/></svg></div>
+            <div class="item"><div class="grow"><b>Model</b><small>whisper-1</small></div></div></div>
+          <div class="sect">Backup &amp; import</div>
+          <div class="group"><div class="item"><div class="grow"><b>Import YAML</b></div></div><div class="item"><div class="grow"><b>Export</b></div></div><div class="item"><div class="grow"><b>Scan QR from desktop</b></div></div></div>
+          <div class="sect">About</div>
+          <div class="group"><div class="item"><div class="grow"><b>About Offnote</b></div><svg class="ic s" style="color:var(--on-surface-variant)"><use href="#i-right"/></svg></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= WEB: TIMELINE ======================= -->
+<section class="sec">
+  <h2>Web: Timeline (desktop, 1180 px)</h2>
+  <p>A 680 px reading column with the composer on top, collapsed until it's focused. Search is a single pill, with place and save-search behind "More". Day headers stick to the top. Card actions appear on hover or focus and are always visible on touch. Pinned notes get a pine inset edge. Calendar and view options fold into disclosures. "Resurface a note" moves to the end. The toast offers Undo after an archive.</p>
+  <div class="desk-scroll"><div class="desk light rel">
+    <div class="chrome"><i></i><i></i><i></i><span>notes.home.lan</span></div>
+    <div class="topbar"><span class="brand"><span class="mark">o</span>Offnote</span>
+      <nav class="tnav"><a class="on" href="#">Notes</a><a href="#">Map</a><a href="#">Settings</a><a href="#">About</a></nav>
+      <span class="tuser">you <a href="#">Sign out</a></span></div>
+    <div class="wlay">
+      <aside class="side">
+        <div><a class="vlink on">Timeline</a><a class="vlink">Untagged</a><a class="vlink">Archive</a></div>
+        <div><h4>Tags</h4>
+          <label class="trow on"><input type="checkbox" checked>#work<span class="c">12</span></label>
+          <label class="trow"><input type="checkbox">#idea<span class="c">7</span></label>
+          <label class="trow"><input type="checkbox">#home<span class="c">4</span></label>
+          <label class="trow"><input type="checkbox">#reading<span class="c">3</span></label></div>
+        <div><h4>Saved</h4><a class="vlink">Work this week</a></div>
+        <div><div class="disc">Calendar <svg class="ic s"><use href="#i-down"/></svg></div><div class="disc">View options <svg class="ic s"><use href="#i-down"/></svg></div></div>
+      </aside>
+      <main class="wmain">
+        <h1>Timeline</h1>
+        <div class="wcomp">
+          <div class="text">Book the venue walkthrough for the 14th <span style="color:var(--primary)">#work</span><span class="caret"></span></div>
+          <div class="tagprev" style="padding-bottom:0">Files to <span class="chip">#work</span></div>
+          <div class="tb"><span class="place"><svg class="ic s"><use href="#i-place"/></svg>Add place</span>
+            <span class="kh"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span><button class="btn">Save</button></div>
+        </div>
+        <div class="wsearch"><div class="search"><svg class="ic"><use href="#i-search"/></svg>Search notes</div><span class="more">More <svg class="ic s"><use href="#i-down"/></svg></span></div>
+        <div class="chipbar"><span class="achip">#work <b aria-label="Remove tag filter work"><svg class="ic s"><use href="#i-close"/></svg></b></span><span class="clr">Clear all</span></div>
+        <div class="eyebrow"><svg class="ic s"><use href="#i-pin"/></svg>Pinned</div>
+        <article class="card wnote pinned"><div class="body">Quarterly goals: ship the outbox retry, write the onboarding guide, take a real week off.</div>
+          <div class="wfoot"><span class="tags" style="margin:0"><span class="chip">#work</span></span><span class="meta">28 Nov</span>
+            <span class="acts"><span>Copy</span><span>Unpin</span><span>Archive</span></span></div></article>
+        <div class="dayhead">Today</div>
+        <article class="card wnote hover"><div class="body">Ask Priya about the Q1 budget doc before Friday</div>
+          <div class="wfoot"><span class="tags" style="margin:0"><span class="chip">#work</span><span class="chip auto" title="Suggested automatically">#finance</span></span><span class="meta">09:41 · <svg class="ic s"><use href="#i-place"/></svg>Office</span>
+            <span class="acts"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+        <div class="dayhead">Yesterday</div>
+        <article class="card wnote"><div class="body">Standup: move the design review to Thursday so QA has the build first.</div>
+          <div class="wfoot"><span class="tags" style="margin:0"><span class="chip">#work</span></span><span class="meta">10:12</span>
+            <span class="acts"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+        <div class="paging">3 of 12 notes <a href="#">Show 20 more</a></div>
+        <div class="resurf"><svg class="ic s"><use href="#i-refresh"/></svg>Resurface a note</div>
+      </main>
+    </div>
+    <div class="toast" role="status">Archived. <b>Undo</b></div>
+  </div></div>
+
+  <div style="height:28px"></div>
+  <div class="desk-scroll"><div class="desk dark rel">
+    <div class="chrome"><i></i><i></i><i></i><span>notes.home.lan</span></div>
+    <div class="topbar"><span class="brand"><span class="mark">o</span>Offnote</span>
+      <nav class="tnav"><a class="on" href="#">Notes</a><a href="#">Map</a><a href="#">Settings</a><a href="#">About</a></nav>
+      <span class="tuser">you <a href="#">Sign out</a></span></div>
+    <div class="wlay">
+      <aside class="side">
+        <div><a class="vlink on">Timeline</a><a class="vlink">Untagged</a><a class="vlink">Archive</a></div>
+        <div><h4>Tags</h4>
+          <label class="trow"><input type="checkbox">#work<span class="c">12</span></label>
+          <label class="trow"><input type="checkbox">#idea<span class="c">7</span></label>
+          <label class="trow"><input type="checkbox">#home<span class="c">4</span></label></div>
+        <div><div class="disc">Calendar <svg class="ic s"><use href="#i-down"/></svg></div><div class="disc">View options <svg class="ic s"><use href="#i-down"/></svg></div></div>
+      </aside>
+      <main class="wmain">
+        <h1>Timeline</h1>
+        <div class="wcomp collapsed"><div class="text">Take a note… #tags file it</div></div>
+        <div class="wsearch"><div class="search"><svg class="ic"><use href="#i-search"/></svg>Search notes</div><span class="more">More <svg class="ic s"><use href="#i-down"/></svg></span></div>
+        <div class="dayhead">Today</div>
+        <article class="card wnote"><div class="body">Batch the grocery run with the pharmacy pickup</div>
+          <div class="wfoot"><span class="tags" style="margin:0"><span class="chip">#home</span></span><span class="meta">09:43</span>
+            <span class="acts"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+        <article class="card wnote hover"><div class="body">What if the reading list lived in the same place as the inbox? Fewer places to check means fewer things to forget.</div>
+          <div class="wfoot"><span class="tags" style="margin:0"><span class="chip">#idea</span></span><span class="meta">08:20</span>
+            <span class="acts"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+        <div class="dayhead">Mon 30 Nov</div>
+        <article class="card wnote"><div class="body">Read: "Four Thousand Weeks", chapter 3 notes are in the margin.</div>
+          <div class="wfoot"><span class="tags" style="margin:0"><span class="chip">#reading</span></span><span class="meta">22:05</span>
+            <span class="acts"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+      </main>
+    </div>
+    <div class="toast" role="status"><svg class="ic s"><use href="#i-check"/></svg>Saved</div>
+  </div></div>
+</section>
+
+<!-- ======================= WEB: PHONE ======================= -->
+<section class="sec">
+  <h2>Web: phone width (375 px)</h2>
+  <p>Capture comes first. The sidebar collapses into a "Tags &amp; filters" disclosure under the composer, and card actions stay visible because there is no hover on touch.</p>
+  <div class="row">
+    <div class="fw"><span class="fl">Light</span>
+      <div class="wphone light">
+        <div class="topbar"><span class="brand"><span class="mark">o</span>Offnote</span><span class="tuser"><button class="iconbtn" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button></span></div>
+        <div class="wm">
+          <h1>Timeline</h1>
+          <div class="wcomp collapsed"><div class="text">Take a note… #tags file it</div></div>
+          <div class="sidepanel">Tags &amp; filters <svg class="ic s"><use href="#i-down"/></svg></div>
+          <div class="wsearch" style="margin-top:12px"><div class="search"><svg class="ic"><use href="#i-search"/></svg>Search notes</div></div>
+          <div class="dayhead">Today</div>
+          <article class="card wnote"><div class="body">Ask Priya about the Q1 budget doc before Friday</div>
+            <div class="tags"><span class="chip">#work</span></div>
+            <div class="wfoot"><span class="meta">09:41</span><span class="acts" style="opacity:1"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+          <article class="card wnote"><div class="body">Batch the grocery run with the pharmacy pickup</div>
+            <div class="tags"><span class="chip">#home</span></div>
+            <div class="wfoot"><span class="meta">09:43</span><span class="acts" style="opacity:1"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+        </div>
+      </div>
+    </div>
+    <div class="fw"><span class="fl">Dark · composer focused</span>
+      <div class="wphone dark">
+        <div class="topbar"><span class="brand"><span class="mark">o</span>Offnote</span><span class="tuser"><button class="iconbtn" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button></span></div>
+        <div class="wm">
+          <h1>Timeline</h1>
+          <div class="wcomp"><div class="text">Call the dentist about Thursday <span style="color:var(--primary)">#todo</span><span class="caret"></span></div>
+            <div class="tagprev" style="padding-bottom:0">Files to <span class="chip">#todo</span></div>
+            <div class="tb"><span class="place"><svg class="ic s"><use href="#i-place"/></svg>Add place</span><button class="btn" style="margin-left:auto">Save</button></div></div>
+          <div class="sidepanel">Tags &amp; filters <svg class="ic s"><use href="#i-down"/></svg></div>
+          <div class="dayhead">Today</div>
+          <article class="card wnote"><div class="body">Batch the grocery run with the pharmacy pickup</div>
+            <div class="tags"><span class="chip">#home</span></div>
+            <div class="wfoot"><span class="meta">09:43</span><span class="acts" style="opacity:1"><span>Copy</span><span>Pin</span><span>Archive</span></span></div></article>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes-list-review">
+    <li>Status uses a dot plus a word, so color is never the only signal. "Not sent" is marigold, not red: red is reserved for invalid input and destructive confirms.</li>
+    <li>Contrast for every text pair is computed in spec §10. All pass AA in both themes.</li>
+    <li>OUT OF SCOPE (data changes): Android pin, archive, delete and edit, per-note color, per-note retry.</li>
+  </ul>
+</section>
+</body>
+</html>

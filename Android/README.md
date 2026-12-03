@@ -1,0 +1,144 @@
+# Offnote
+
+Jot a thought down in a second, then forget about it. Offnote is an Android
+note-taking app with a persistent lock-screen notification: pull down the shade,
+type, and save. Every note is kept safe on your phone first, then sent where you
+want it: a markdown file on the device or your own
+[AFFiNE](https://affine.pro/) workspace. If the destination is unreachable, the
+note waits and is retried automatically. Nothing is lost.
+
+## What you get
+
+- **Lock-screen capture**: a persistent notification with an **Add note** reply
+  field. Type and send without opening the app. Tapping the notification opens a
+  full-screen capture screen instead; its **Voice** and **Ink** buttons open it
+  straight into recording or stylus writing.
+- **Ink notes**: stylus-only writing with a Ballpoint or Fountain pen, color and
+  nib-width choices; scroll the page with two fingers.
+- **Capture screen**: open the app, type, tap **Save note**.
+- **Tags decide where a note goes.** Write `#work call the dentist` and the note
+  goes to whatever you linked to `work`. Notes with no matching tag go to your
+  default connection.
+- **Outbox**: the 50 most recent notes and whether each was delivered, is
+  pending, or failed.
+
+## Install
+
+Requires the Android SDK and JDK 17. From the repository root:
+
+```
+gradlew.bat :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+(`./gradlew` on macOS or Linux.) Offnote needs Android 8.0 (API 26) or newer.
+
+Open Offnote once and allow notifications (Android 13 and newer ask). The
+capture notification then stays in the shade and on the lock screen. If you
+swipe the app away or reboot, it comes back on its own.
+
+On a phone with a secure lock screen you may need to unlock before the reply
+field accepts input. That is an Android rule, not something an app can bypass.
+If the notification is hidden on the lock screen, check Settings > Notifications
+> Lock screen for Offnote and the "Quick capture" channel.
+
+## Using it
+
+| You want to | Do this |
+|---|---|
+| Add a note from the lock screen | Pull down the notification, tap **Add note**, type, send |
+| Open the full capture box | Tap the Offnote notification |
+| Record or write from the lock screen | Tap **Voice** or **Ink** on the notification |
+| Add a note in the app | Type in the capture screen, tap **Save note** |
+| See what was delivered or is waiting | Tap **Outbox** |
+| Retry waiting notes now | Tap **Retry delivery** in the Outbox (shown only when a delivery has failed) |
+| Change connections and routing | Tap **Settings** |
+
+Blank notes are ignored. Destination timestamps and journal dates use the time
+the note was saved, including after a retry.
+
+## Choosing where notes go (Settings)
+
+**Settings** is a single YAML text box with two sections, `connections` and
+`routing`. Paste or edit it and tap **Save configuration**. The text is checked before it is
+stored, so a typo cannot break delivery. It is kept in the phone's encrypted
+storage.
+
+```yaml
+connections:
+  - name: journal
+    type: markdown
+    path: notes            # folder under the app's private storage
+  - name: work
+    type: affine
+    sidecar_url: https://affine-sidecar.example.com
+    sidecar_token: YOUR_TOKEN
+    sidecar_connector: work
+routing:
+  default: journal
+  tags:
+    work: work
+```
+
+- `markdown` appends each note, with its timestamp, to `<path>/offnote.md` in
+  the app's private storage. Other apps cannot read it, and it is removed when
+  you uninstall Offnote. Use it to try the app; for notes you want to keep, use
+  AFFiNE.
+- `affine` sends the note to your AFFiNE workspace through the sidecar below.
+- A tag is the text after `#` (letters, digits, `_` and `-`). If a note has
+  several tags, it goes to every matching connection. With no matching tag it
+  goes to `routing.default`. With neither, the note stays in the local outbox
+  and is marked delivered with no destination.
+
+The config uses the same shape as the desktop Offnote `config.yaml`, so you can
+paste connections between them. Keyboards that insert curly quotes or long
+dashes are handled: they are converted back to plain characters before parsing.
+
+## Optional: send notes to AFFiNE
+
+AFFiNE needs a small helper service, called the sidecar, running next to your
+AFFiNE server. It keeps your AFFiNE login on the server, so the phone never
+stores your AFFiNE password. The sidecar is a separate project and is not in
+this repository.
+
+The app stores only the sidecar address, the token, and the connector name. Use
+an `https://` address or a private network such as Tailscale: a plain `http://`
+address sends your token unencrypted, and Android blocks it by default.
+
+To allow plain HTTP to your own host for testing, create
+`app/src/debug/res/xml/network_security_config.xml` (copy
+`app/src/main/res/xml/network_security_config.xml` and put your host in it). It
+applies to debug builds only. Keep it out of version control.
+
+## How delivery works
+
+1. Saving writes the note to the on-device database first.
+2. A background delivery runs right away and again about every 15 minutes while
+   the phone has a network connection (15 minutes is the shortest interval
+   Android allows).
+3. If only some destinations fail, only those are retried. A destination that
+   already received the note is not sent it again.
+
+## Your data and privacy
+
+- Notes are stored on your device and sent only to the destinations you set up.
+- The sidecar token is stored in the phone's encrypted storage. App backups are
+  turned off.
+- Notification text never contains your notes.
+- Offnote never logs your notes or tokens.
+
+## Troubleshooting
+
+- **No notification**: allow notifications for Offnote, then open the app once.
+  On Android 13 and newer, check that the foreground service was not stopped
+  from the Task Manager in system settings.
+- **Not shown on the lock screen**: see the install notes above, and make sure
+  the "Quick capture" channel is not set to silent.
+- **A note shows "Failed" in the Outbox**: the text after "Failed:" says why (for
+  example, the sidecar is unreachable, or routing points to a connection that
+  is not defined). It retries automatically; tap **Retry delivery** to try now.
+- **"Invalid config" when saving Settings**: the YAML has a typo, or a
+  connection is missing `name` or `type`. Fix it and save again.
+- **Sidecar works on Wi-Fi but not mobile data**: the address is only reachable
+  on your local network. Use a public `https://` address or a private network
+  such as Tailscale.

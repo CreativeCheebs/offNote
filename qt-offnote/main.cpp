@@ -1,17 +1,21 @@
 #include "config.h"
 #include "delivery.h"
+#include "draft.h"
 #include "router.h"
 #include "settingswindow.h"
 #include "shortcut.h"
 #include "store.h"
+#include "taghighlighter.h"
 
 #include <QAbstractNativeEventFilter>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QCursor>
 #include <QDateTime>
 #include <QDir>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QKeyEvent>
@@ -21,28 +25,15 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPropertyAnimation>
+#include <QScreen>
 #include <QSystemTrayIcon>
-#include <QSyntaxHighlighter>
-#include <QRegularExpression>
+#include <QTextCursor>
 #include <QTextEdit>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QWindow>
 #include <windows.h>
-
-class TagHighlighter : public QSyntaxHighlighter {
-public:
-    using QSyntaxHighlighter::QSyntaxHighlighter;
-    void highlightBlock(const QString &text) override {
-        static const QRegularExpression tags(QStringLiteral("(?:^|(?<=\\s))#[^\\s#]*[\\p{L}\\p{N}_/-]"), QRegularExpression::UseUnicodePropertiesOption);
-        QTextCharFormat format;
-        format.setForeground(QColor("#9fb2ff"));
-        format.setFontWeight(QFont::Bold);
-        auto matches = tags.globalMatch(text);
-        while (matches.hasNext()) { const auto match = matches.next(); setFormat(match.capturedStart(), match.capturedLength(), format); }
-    }
-};
 
 class CaptureWindow : public QWidget {
 public:
@@ -66,6 +57,7 @@ public:
         eyebrow->setObjectName("eyebrow");
         body->addWidget(eyebrow);
         editor = new QTextEdit();
+        editor->setAcceptRichText(false);
         new TagHighlighter(editor->document());
         editor->setPlaceholderText("What’s on your mind?");
         body->addWidget(editor, 1);
@@ -73,9 +65,17 @@ public:
         status = new QLabel();
         status->setObjectName("status");
         footer->addWidget(status, 1);
+        draftLabel = new QLabel();
+        draftLabel->setObjectName("draft");
+        draftLabel->setAccessibleName("Restored draft");
+        draftLabel->hide();
+        footer->addWidget(draftLabel);
         body->addLayout(footer);
         layout->addWidget(content, 1);
         setHotkey("Alt+Space");
+        followTimer.setInterval(500);
+        connect(&followTimer, &QTimer::timeout, this, [this] { followMouse(); });
+        followTimer.start();
         saveTimer.setSingleShot(true);
         connect(&saveTimer, &QTimer::timeout, this, [this] {
             editor->setStyleSheet(QString());
@@ -85,6 +85,26 @@ public:
         });
         editor->installEventFilter(this);
         editor->setAccessibleName("Quick note");
+        // Unsaved text survives Esc, a quit or a crash: it is written to draft.txt on hide and
+        // about a second after typing stops, restored here, and cleared on save or when emptied.
+        Draft restored;
+        if (loadDraft(draftPath(), &restored)) {
+            editor->setPlainText(restored.text);
+            editor->moveCursor(QTextCursor::End);
+            draftLabel->setText("Draft from " + restored.savedAt.toLocalTime().toString("HH:mm"));
+            draftLabel->show();
+        }
+        draftTimer.setSingleShot(true);
+        connect(&draftTimer, &QTimer::timeout, this, [this] { flushDraft(); });
+        connect(editor, &QTextEdit::textChanged, this, [this] {
+            draftChanged = true;
+            if (editor->toPlainText().trimmed().isEmpty()) {
+                draftTimer.stop();
+                flushDraft();
+            } else {
+                draftTimer.start(1000);
+            }
+        });
         fade = new QPropertyAnimation(this, "windowOpacity", this);
         fade->setDuration(70);
         fade->setEasingCurve(QEasingCurve::OutCubic);
@@ -97,6 +117,7 @@ public:
             "QLabel { background: transparent; color: #eef0f7; }"
             "QLabel#eyebrow { color: #8296e8; font-size: 10px; font-weight: 800; letter-spacing: 2px; }"
             "QLabel#status { color: #8d94a7; font-size: 9px; font-weight: 600; }"
+            "QLabel#draft { color: #8d94a7; font-size: 9px; }"
             "QTextEdit { background: #20242e; color: #f2f3f7; border: 1px solid #393f4f;"
             " border-radius: 10px; padding: 11px; font-size: 15px; selection-background-color: #5d72c6; }"
             "QTextEdit:hover { border-color: #596278; }"
@@ -118,6 +139,33 @@ public:
     }
     void setSaveShortcut(const Shortcut &s) { saveShortcut = s; }
     void showNotice(const QString &text) { status->setText(text); }
+    // The window lives on the monitor holding the mouse: it opens there, and a
+    // timer moves it along while it is visible so it follows the cursor across
+    // screens. The move keeps the window's relative spot on the new screen and
+    // never fires while a mouse button is held, so dragging the window (or
+    // clicking anywhere) never fights the follow.
+    void moveToCursorScreen() {
+        QScreen *target = QGuiApplication::screenAt(QCursor::pos());
+        if (!target) return;
+        QScreen *here = screen();
+        if (target == here) return;
+        const QRect avail = target->availableGeometry();
+        QPoint rel(80, 80);  // first show on this screen: a modest offset from the corner
+        if (here) {
+            const QRect from = here->availableGeometry();
+            const double fx = from.width() > 1 ? double(pos().x() - from.x()) / from.width() : 0.0;
+            const double fy = from.height() > 1 ? double(pos().y() - from.y()) / from.height() : 0.0;
+            rel = QPoint(int(fx * avail.width()), int(fy * avail.height()));
+        }
+        rel.rx() = qBound(0, rel.x(), qMax(0, avail.width() - width()));
+        rel.ry() = qBound(0, rel.y(), qMax(0, avail.height() - height()));
+        move(avail.topLeft() + rel);
+    }
+    void followMouse() {
+        if (!isVisible() || isMinimized()) return;
+        if (QApplication::mouseButtons() != Qt::NoButton) return;
+        moveToCursorScreen();
+    }
     void openNote() {
         saveTimer.stop();  // a reopen must not be hidden by the previous save's timer
         editor->setStyleSheet(QString());
@@ -126,6 +174,7 @@ public:
         fade->stop();
         hiding = false;
         setWindowOpacity(0.0);
+        moveToCursorScreen();
         showNormal();
         raise();
         activateWindow();
@@ -133,6 +182,16 @@ public:
         fade->setEndValue(1.0);
         fade->start();
         editor->setFocus();
+    }
+    // Writes the box's text to draft.txt if it changed since the last write (blank text removes it).
+    void flushDraft() {
+        draftTimer.stop();
+        if (!draftChanged) return;
+        const QString text = editor->toPlainText();
+        // Only clear the flag on success so a failed write is retried on the next flush.
+        if (!saveDraft(draftPath(), text, QDateTime::currentDateTimeUtc(), nullptr)) return;
+        draftChanged = false;
+        if (text.trimmed().isEmpty()) draftLabel->hide();
     }
     void toggleNote() { isVisible() && !isMinimized() ? hideNote() : openNote(); }
 
@@ -176,6 +235,7 @@ private:
         status->setText(message);
     }
     void hideNote() {
+        flushDraft();
         if (!isVisible()) return;
         fade->stop();
         hiding = true;
@@ -203,7 +263,12 @@ private:
             showError(error.isEmpty() ? QString("Could not save the note.") : error);
             return;  // the text stays in the box
         }
+        // Saved to the outbox: the draft goes now, not on a timer, so a crash cannot bring it back.
+        draftTimer.stop();
+        clearDraft(draftPath());
         editor->clear();
+        draftChanged = false;
+        draftLabel->hide();
         if (!configOk) showSaved("Saved locally. config.yaml has a problem: open Settings from the tray", 1800);
         else if (targets.isEmpty()) showSaved("Saved locally, but no default connection is set: open Settings", 1800);
         else showSaved("Saved to local outbox", 500);
@@ -213,6 +278,10 @@ private:
     QLabel *status;
     QPropertyAnimation *fade;
     QTimer saveTimer;
+    QTimer followTimer;
+    QTimer draftTimer;
+    QLabel *draftLabel;
+    bool draftChanged = false;
     QString hint;
     Shortcut saveShortcut;
     bool hiding = false;
@@ -367,6 +436,7 @@ int main(int argc, char **argv) {
 
     QObject::connect(&app, &QApplication::aboutToQuit, [&] {
         tray.hide();
+        window.flushDraft();
         Delivery::waitForIdle(5000);
     });
 

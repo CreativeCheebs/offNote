@@ -1,8 +1,13 @@
 Unicode true
 !include "MUI2.nsh"
 
+; The version comes from project() in CMakeLists.txt via build\version.nsh (written by
+; build.bat). makensis /DVERSION=x.y.z still overrides it.
 !ifndef VERSION
-!define VERSION "0.2.0"
+!include /NONFATAL "${__FILEDIR__}\build\version.nsh"
+!endif
+!ifndef VERSION
+!error "VERSION is not set: run build.bat first, or pass /DVERSION=x.y.z"
 !endif
 
 Name "Offnote ${VERSION}"

@@ -1,0 +1,3 @@
+# the shared password: never commit it
+token
+__pycache__/

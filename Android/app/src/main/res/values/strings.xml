@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Offnote</string>
+    <string name="notif_channel_capture">Quick capture</string>
+    <string name="notif_channel_capture_desc">Persistent lockscreen note capture</string>
+    <string name="notif_title">Offnote</string>
+    <string name="notif_text">Tap to capture — type, speak, or ink</string>
+    <string name="notif_action_add">Add note</string>
+    <string name="notif_action_voice">Voice</string>
+    <string name="notif_action_ink">Ink</string>
+    <string name="notif_reply_label">Type your note…</string>
+    <string name="widget_label">Quick note</string>
+    <string name="widget_description">One-tap quick note capture</string>
+    <string name="widget_content_description">Add a note</string>
+
+    <!-- About screen -->
+    <string name="about_title">About Offnote</string>
+    <string name="about_back">Back</string>
+    <string name="about_app_line">%1$s %2$s</string>
+    <string name="about_license_label">License</string>
+    <string name="about_license">Apache-2.0</string>
+    <string name="about_privacy_label">Privacy</string>
+    <string name="about_changes_label">What’s new</string>
+    <string-array name="about_changes">
+        <item>1.7: Sync notes with the web hub and pair from desktop.</item>
+        <item>1.6: Updated app icon and lock-screen guidance.</item>
+        <item>1.5: Voice improvements, safer delivery, and matching note formats.</item>
+        <item>1.4: Configure your phone using the desktop QR code.</item>
+    </string-array>
+    <string name="about_privacy">Notes stay on this device until sent to destinations you set up. Not a medical device.</string>
+    <string name="about_decisions_label">Open decisions</string>
+    <string-array name="about_decisions">
+        <item>Name: keep \"Offnote\" or rename before store listings?</item>
+        <item>Delivered notes: keep 30 days, 90 days, or until you prune?</item>
+        <item>Encryption at rest: before or after public launch?</item>
+        <item>Voice transcription: default off; which provider to recommend?</item>
+        <item>Reminders when travelling: keep local clock time or original moment?</item>
+        <item>Phone-login QR: include the transcription API key, or re-enter it on the phone?</item>
+    </string-array>
+    <string name="about_decisions_footer">See DECISIONS.md in the repository.</string>
+</resources>

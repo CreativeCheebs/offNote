@@ -7,6 +7,9 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QUrl>
+#include <initializer_list>
+#include <string>
 #include <yaml-cpp/yaml.h>
 
 namespace {
@@ -42,6 +45,89 @@ void emitField(YAML::Emitter &out, const char *key, const QString &value) {
     emitValue(out, value);
 }
 
+// Re-emits a subtree this client does not understand. A scalar that was quoted in the source
+// (yaml-cpp tags it "!") stays double-quoted, so "0123" or "yes" never turns into a number or
+// a boolean for the Android client's YAML 1.1 reader; plain scalars stay plain.
+void emitNode(YAML::Emitter &out, const YAML::Node &node) {
+    switch (node.Type()) {
+    case YAML::NodeType::Map:
+        if (node.Style() == YAML::EmitterStyle::Flow) out << YAML::Flow;
+        out << YAML::BeginMap;
+        for (const auto &entry : node) {
+            out << YAML::Key;
+            emitNode(out, entry.first);
+            out << YAML::Value;
+            emitNode(out, entry.second);
+        }
+        out << YAML::EndMap;
+        break;
+    case YAML::NodeType::Sequence:
+        if (node.Style() == YAML::EmitterStyle::Flow) out << YAML::Flow;
+        out << YAML::BeginSeq;
+        for (const auto &item : node) emitNode(out, item);
+        out << YAML::EndSeq;
+        break;
+    case YAML::NodeType::Scalar: {
+        const std::string &tag = node.Tag();
+        if (!tag.empty() && tag != "?" && tag != "!") out << YAML::VerbatimTag(tag);
+        if (tag == "!") out << YAML::DoubleQuoted;
+        out << node.Scalar();
+        break;
+    }
+    default:
+        out << YAML::Null;
+        break;
+    }
+}
+
+bool isKnownKey(const YAML::Node &key, std::initializer_list<const char *> known) {
+    if (!key.IsScalar()) return false;
+    for (const char *k : known)
+        if (key.Scalar() == k) return true;
+    return false;
+}
+
+// The entries of `map` whose keys are not in `known`, as YAML text (empty when there are none).
+QByteArray unknownKeys(const YAML::Node &map, std::initializer_list<const char *> known) {
+    if (!map.IsDefined() || !map.IsMap()) return QByteArray();
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    int count = 0;
+    for (const auto &entry : map) {
+        if (isKnownKey(entry.first, known)) continue;
+        out << YAML::Key;
+        emitNode(out, entry.first);
+        out << YAML::Value;
+        emitNode(out, entry.second);
+        ++count;
+    }
+    out << YAML::EndMap;
+    return count ? QByteArray(out.c_str()) : QByteArray();
+}
+
+// Writes the entries kept by unknownKeys() into the mapping currently being emitted.
+void emitUnknownKeys(YAML::Emitter &out, const QByteArray &extra) {
+    if (extra.isEmpty()) return;
+    try {
+        const YAML::Node map = YAML::Load(std::string(extra.constData(), static_cast<size_t>(extra.size())));
+        if (!map.IsMap()) return;
+        for (const auto &entry : map) {
+            out << YAML::Key;
+            emitNode(out, entry.first);
+            out << YAML::Value;
+            emitNode(out, entry.second);
+        }
+    } catch (const std::exception &) {
+        // Only produced by unknownKeys(), so this does not happen; the known fields are still written.
+    }
+}
+
+const std::initializer_list<const char *> kTopKeys = {"version", "shortcuts", "connections", "routing", "sync"};
+const std::initializer_list<const char *> kSyncKeys = {"server_url"};
+const std::initializer_list<const char *> kShortcutKeys = {"toggle_note", "save_note"};
+const std::initializer_list<const char *> kConnectionKeys = {"name", "type", "path", "sidecar_url", "sidecar_token", "sidecar_connector"};
+const std::initializer_list<const char *> kRoutingKeys = {"tags", "default"};
+
 }  // namespace
 
 const Connection *AppConfig::find(const QString &name) const {
@@ -51,6 +137,16 @@ const Connection *AppConfig::find(const QString &name) const {
 }
 
 QStringList connectionTypes() { return {"markdown", "obsidian", "logseq", "affine"}; }
+
+QString configSaveBlocker(const AppConfig &config) {
+    if (config.versionMajor < 0)
+        return QStringLiteral("config.yaml has a version this Offnote does not understand, so Settings will not "
+                              "save over it. Fix the version line by hand or update Offnote.");
+    if (config.versionMajor > kConfigVersion)
+        return QStringLiteral("config.yaml was written by a newer Offnote (version %1). Update Offnote to change "
+                              "settings here; nothing was saved.").arg(config.versionMajor);
+    return QString();
+}
 
 QString dataDir() {
     QString base = qEnvironmentVariable("APPDATA");
@@ -72,12 +168,22 @@ bool parseConfig(const QByteArray &yaml, AppConfig &out, QString *error) {
         if (root.IsNull() || !root.IsDefined()) { out = cfg; return true; }
         if (!root.IsMap()) throw YAML::Exception(YAML::Mark::null_mark(), "top level must be a mapping");
 
+        const YAML::Node version = root["version"];
+        if (version.IsDefined() && !version.IsNull()) {
+            cfg.versionText = scalar(version);
+            bool ok = false;
+            const int major = cfg.versionText.section('.', 0, 0).trimmed().toInt(&ok);
+            cfg.versionMajor = ok && major >= 0 ? major : -1;
+        }
+        cfg.extra = unknownKeys(root, kTopKeys);
+
         const YAML::Node shortcuts = root["shortcuts"];
         if (shortcuts.IsDefined() && shortcuts.IsMap()) {
             const QString toggle = scalar(shortcuts["toggle_note"]);
             const QString save = scalar(shortcuts["save_note"]);
             if (!toggle.isEmpty()) cfg.toggleNote = toggle;
             if (!save.isEmpty()) cfg.saveNote = save;
+            cfg.shortcutsExtra = unknownKeys(shortcuts, kShortcutKeys);
         }
 
         const YAML::Node connections = root["connections"];
@@ -91,6 +197,7 @@ bool parseConfig(const QByteArray &yaml, AppConfig &out, QString *error) {
                 c.sidecarUrl = scalar(item["sidecar_url"]);
                 c.sidecarToken = scalar(item["sidecar_token"]);
                 c.sidecarConnector = scalar(item["sidecar_connector"]);
+                c.extra = unknownKeys(item, kConnectionKeys);
                 cfg.connections.append(c);
             }
         }
@@ -98,11 +205,18 @@ bool parseConfig(const QByteArray &yaml, AppConfig &out, QString *error) {
         const YAML::Node routing = root["routing"];
         if (routing.IsDefined() && routing.IsMap()) {
             cfg.defaultConnection = scalar(routing["default"]);
+            cfg.routingExtra = unknownKeys(routing, kRoutingKeys);
             const YAML::Node tags = routing["tags"];
             if (tags.IsDefined() && tags.IsMap()) {
                 for (const auto &entry : tags)
                     cfg.tagRoutes.append({scalar(entry.first), scalar(entry.second)});
             }
+        }
+
+        const YAML::Node sync = root["sync"];
+        if (sync.IsDefined() && sync.IsMap()) {
+            cfg.serverUrl = scalar(sync["server_url"]);
+            cfg.syncExtra = unknownKeys(sync, kSyncKeys);
         }
         out = cfg;
         return true;
@@ -121,9 +235,14 @@ QByteArray serializeConfig(const AppConfig &config) {
     out << YAML::Comment("QuickNote configuration (live) - written by the Offnote Settings window.");
     out << YAML::BeginMap;
 
+    // A plain number, so readers see an integer; missing means 1.
+    out << YAML::Key << "version" << YAML::Value
+        << (config.versionText.isEmpty() ? std::to_string(kConfigVersion) : config.versionText.toStdString());
+
     out << YAML::Key << "shortcuts" << YAML::Value << YAML::BeginMap;
     emitField(out, "toggle_note", config.toggleNote);
     emitField(out, "save_note", config.saveNote);
+    emitUnknownKeys(out, config.shortcutsExtra);
     out << YAML::EndMap;
 
     out << YAML::Key << "connections" << YAML::Value << YAML::BeginSeq;
@@ -138,6 +257,7 @@ QByteArray serializeConfig(const AppConfig &config) {
         } else if (!c.path.isEmpty()) {
             emitField(out, "path", c.path);
         }
+        emitUnknownKeys(out, c.extra);
         out << YAML::EndMap;
     }
     out << YAML::EndSeq;
@@ -157,8 +277,17 @@ QByteArray serializeConfig(const AppConfig &config) {
         out << YAML::EndMap;
     }
     emitField(out, "default", config.defaultConnection);
+    emitUnknownKeys(out, config.routingExtra);
     out << YAML::EndMap;
 
+    if (!config.serverUrl.isEmpty() || !config.syncExtra.isEmpty()) {
+        out << YAML::Key << "sync" << YAML::Value << YAML::BeginMap;
+        if (!config.serverUrl.isEmpty()) emitField(out, "server_url", config.serverUrl);
+        emitUnknownKeys(out, config.syncExtra);
+        out << YAML::EndMap;
+    }
+
+    emitUnknownKeys(out, config.extra);
     out << YAML::EndMap;
     return QByteArray(out.c_str()) + "\n";
 }
@@ -186,10 +315,13 @@ bool loadConfig(AppConfig &out, QString *error) {
 }
 
 bool saveConfig(const AppConfig &config, QString *error) {
+    const QString blocker = configSaveBlocker(config);
+    if (!blocker.isEmpty()) {
+        if (error) *error = blocker;
+        return false;
+    }
     const QString path = configPath();
     QDir().mkpath(dataDir());
-    const QString backup = path + ".bak-qt";
-    if (QFile::exists(path) && !QFile::exists(backup)) QFile::copy(path, backup);
 
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -197,6 +329,27 @@ bool saveConfig(const AppConfig &config, QString *error) {
         return false;
     }
     file.write(serializeConfig(config));
+    // Refresh the backup from the file about to be replaced, so config.yaml.bak-qt is always
+    // the previous version (atomic too, so a crash never leaves a half-written backup).
+    QFile previous(path);
+    if (previous.open(QIODevice::ReadOnly)) {
+        const QByteArray old = previous.readAll();
+        previous.close();
+        // One-time copy of the very first file we replaced (the pre-Qt original); never refreshed.
+        const QString orig = path + ".bak-qt-orig";
+        if (!QFile::exists(orig)) {
+            QSaveFile once(orig);
+            if (once.open(QIODevice::WriteOnly)) {
+                once.write(old);
+                once.commit();
+            }
+        }
+        QSaveFile backup(path + ".bak-qt");
+        if (backup.open(QIODevice::WriteOnly)) {
+            backup.write(old);
+            backup.commit();
+        }
+    }
     if (!file.commit()) {
         if (error) *error = QStringLiteral("could not replace config.yaml: ") + file.errorString();
         return false;
@@ -255,4 +408,30 @@ QStringList validateConfig(const AppConfig &config) {
     if (!save.valid()) errors << "The save shortcut is not a valid key combination.";
     else if (save.mods == 0) errors << "The save shortcut needs a modifier such as Alt or Ctrl, or it would block typing.";
     return errors;
+}
+
+bool isInsecureRemoteUrl(const QString &url) {
+    const QUrl parsed(url.trimmed());
+    if (parsed.scheme().toLower() != "http") return false;
+    QString host = parsed.host().toLower();
+    while (host.endsWith('.')) host.chop(1);
+    if (host.isEmpty()) return false;  // validation reports a bad URL separately
+    if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".ts.net")) return false;
+    if (host.contains(':')) return !(host == "::1" || host.startsWith("fd7a:115c:a1e0:"));
+
+    // Strict dotted IPv4: exactly four decimal parts, so "10.0.0.1.example.com" is a host name.
+    const QStringList parts = host.split('.');
+    int octet[4] = {0, 0, 0, 0};
+    bool ipv4 = parts.size() == 4;
+    for (int i = 0; ipv4 && i < 4; ++i) {
+        ipv4 = !parts[i].isEmpty() && parts[i].size() <= 3;
+        for (const QChar ch : parts[i]) ipv4 = ipv4 && ch >= '0' && ch <= '9';
+        octet[i] = ipv4 ? parts[i].toInt() : 0;
+        ipv4 = ipv4 && octet[i] <= 255;
+    }
+    if (!ipv4) return true;  // a public or unknown host name
+    const int a = octet[0], b = octet[1];
+    const bool trusted = a == 127 || a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) ||
+                         (a == 100 && b >= 64 && b <= 127);
+    return !trusted;
 }
