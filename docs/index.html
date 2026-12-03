@@ -3,23 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Offnote — catch the thought before it's gone</title>
-<meta name="description" content="Offnote opens with one hotkey, files your note by its #tag, and delivers it to Obsidian, Logseq, Markdown, or AFFiNE. Saved on your device first.">
+<title>Offnote — quick capture</title>
+<meta name="description" content="Offnote is a quick capture and brain offloading tool for Windows and Android. Press a hotkey, type the thought, save. Tags file each note into its own Markdown file.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M9.75 20.85c1.78-.7 1.39-2.63.49-3.85-.89-1.25-2.12-2.11-3.36-2.94A9.8 9.8 0 0 1 4.54 12c-.28-.33-.85-.94-.27-1.06.59-.12 1.61.46 2.13.68.91.38 1.81.82 2.65 1.34l1.01-1.7C8.5 10.23 6.5 9.32 4.64 9.05c-1.06-.16-2.18.06-2.54 1.21-.32.99.19 1.99.77 2.77 1.37 1.83 3.5 2.71 5.09 4.29.34.33.75.72.95 1.18.21.44.16.47-.31.47-1.24 0-2.79-.97-3.8-1.61l-1.01 1.7c1.53.94 4.09 2.41 5.96 1.79zM20.84 5.25c.22-.22.22-.58 0-.79l-1.3-1.3a.56.56 0 0 0-.78 0l-1.02 1.02 2.08 2.08 1.02-1.01zM11 10.92V13h2.08l6.15-6.15-2.08-2.08L11 10.92z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></symbol>
+  <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+</svg>
 
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="#top"><span class="brand-mark">o</span>Offnote</a>
+    <a class="brand" href="#top"><span class="mark">o</span>Offnote</a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#capture">Capture</a>
-      <a href="#routing">Routing</a>
-      <a href="#outbox">Outbox</a>
+      <a href="#files">Files</a>
       <a href="#android">Android</a>
-      <a href="#privacy">Privacy</a>
+      <a href="#lockscreen">Lock screen</a>
+      <a href="#web">Web</a>
     </nav>
-    <a class="btn small" href="https://github.com/CreativeCheebs/offNote/releases">Get Offnote</a>
+    <a class="cta small" href="https://github.com/CreativeCheebs/offNote/releases">Download</a>
   </div>
 </header>
 
@@ -29,31 +46,25 @@
 <section class="hero">
   <div class="wrap hero-grid">
     <div>
-      <p class="eyebrow">Quick capture for Windows &amp; Android</p>
-      <h1>Catch the thought before it's gone.</h1>
-      <p class="lede">One hotkey opens a blank box. Type, hit save, it's filed by its
-        <strong>#tag</strong> into Obsidian, Logseq, Markdown, or AFFiNE.
-        <strong>Saved on your device first</strong> — it never waits on the network.</p>
-      <div class="hero-cta">
-        <a class="btn" href="https://github.com/CreativeCheebs/offNote/releases">Download for Windows</a>
-        <a class="btn ghost" href="#how">How it works</a>
+      <p class="kicker">For Windows &amp; Android</p>
+      <h1>Quick capture.<span>A brain offloading tool.</span></h1>
+      <p class="lede">Press a hotkey, type the thought, save. It's out of your head and in your notes.</p>
+      <div class="cta-row">
+        <a class="cta" href="https://github.com/CreativeCheebs/offNote/releases">Download for Windows / Android</a>
       </div>
-      <p class="hero-note"><kbd>Alt</kbd> + <kbd>Space</kbd> to open &nbsp;·&nbsp; <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to save &nbsp;·&nbsp; <kbd>Esc</kbd> to hide</p>
     </div>
-    <div>
-      <div class="capture" role="group" aria-label="Try the capture box">
-        <div class="capture-inner">
-          <div class="eyebrow-line">QUICK CAPTURE</div>
-          <div class="capture-editor" id="heroEditor" contenteditable="true" role="textbox"
-               aria-label="Capture box demo. Type a note, use hash tags." spellcheck="false"></div>
-          <div class="capture-foot">
-            <span class="capture-status" id="heroStatus">Type something, then save it.</span>
-            <span class="capture-route" id="heroRoute"></span>
-          </div>
-          <div class="capture-actions">
-            <button class="chipbtn primary" id="heroSave" type="button">Save note</button>
-            <button class="chipbtn" id="heroClear" type="button">Clear</button>
-          </div>
+
+    <div class="desktop" aria-label="Try the capture pop-up">
+      <div class="desktop-bg" aria-hidden="true">
+        <span></span><span></span><span></span>
+      </div>
+      <div class="popup" id="popup">
+        <div class="popup-head"><span class="mark sm">o</span>Quick note<span class="popup-key"><kbd>Alt</kbd>+<kbd>Space</kbd></span></div>
+        <div class="popup-editor" id="heroEditor" contenteditable="true" role="textbox" aria-multiline="true"
+             aria-label="Try it: type a note. Add a hash tag to file it." spellcheck="false"></div>
+        <div class="popup-foot">
+          <span class="popup-status" id="heroStatus" role="status">Type a thought, then save.</span>
+          <button class="cta tiny" id="heroSave" type="button">Save</button>
         </div>
       </div>
     </div>
@@ -61,154 +72,209 @@
 </section>
 
 <!-- ============ CAPTURE ============ -->
-<section id="capture">
-  <div class="wrap feature-grid">
-    <div class="reveal">
-      <p class="eyebrow">Capture</p>
-      <h2>One hotkey, zero friction.</h2>
-      <p><strong>Alt+Space</strong> opens the box wherever you are. Save with
-        <strong>Ctrl+Enter</strong>, dismiss with <strong>Esc</strong> — the window
-        follows your mouse across monitors, so it's always where you're looking.</p>
-      <p>Half-typed text <strong>survives a restart</strong>: an interrupted note is
-        waiting for you when you come back, and only one copy of the app ever runs.</p>
-    </div>
-    <div class="card reveal">
-      <h3>Built for interrupted brains</h3>
-      <p>Unsaved text is written to a draft the moment you pause typing. Crash, reboot,
-        accidental Esc — the thought is still there.</p>
-      <div class="cutout">ALT + SPACE TO OPEN &nbsp;·&nbsp; CTRL + ENTER TO SAVE &nbsp;·&nbsp; ESC TO HIDE</div>
-      <div class="cutout"><span class="hl">Draft from 14:32</span> — restored after restart</div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ ROUTING ============ -->
-<section id="routing">
-  <div class="wrap feature-grid flip">
-    <div class="reveal">
-      <p class="eyebrow">Tag routing</p>
-      <h2>The #tag is the filing cabinet.</h2>
-      <p>No folders to pick, no dialogs. Write <strong>#work</strong> and the note lands
-        in your work vault; write nothing and it goes to your default. You define the
-        map once in Settings — try it below.</p>
-      <div class="capture" style="margin-top:20px">
-        <div class="capture-inner">
-          <div class="capture-editor" id="routeEditor" contenteditable="true" role="textbox"
-               aria-label="Routing playground. Type a note with a tag." spellcheck="false"></div>
-          <div class="dest-chips" id="routeChips">
-            <span class="dest" data-tags="work">Obsidian vault · #work</span>
-            <span class="dest" data-tags="log">Logseq graph · #log</span>
-            <span class="dest" data-default="1">AFFiNE · default</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="card reveal">
-      <h3>One note, exactly where it's tagged for</h3>
-      <p>Markdown and Obsidian notes append to a daily file, Logseq to its journal,
-        AFFiNE through a small self-hosted bridge — all in the same
-        <strong>- HH:mm:ss</strong> bullet format on both apps.</p>
-      <div class="cutout">call the dentist <span class="hl">#work</span><br>→ <span class="ok">Obsidian · 2026-11-30.md</span></div>
-      <div class="cutout">morning pages, no tag<br>→ <span class="ok">AFFiNE · today's journal</span></div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ OUTBOX ============ -->
-<section id="outbox">
-  <div class="wrap feature-grid">
-    <div class="reveal">
-      <p class="eyebrow">Outbox</p>
-      <h2>Sent is a promise, not a hope.</h2>
-      <p>Every note lands in a <strong>local outbox first</strong>, then delivers in the
-        background. If the network or your server is down, the note waits —
-        <strong>Queued</strong>, then <strong>Retrying</strong> — and goes out on its own.
-        Nothing is ever lost to a failed send.</p>
-      <div class="card" style="margin-top:20px">
-        <table class="outbox-demo" aria-label="Outbox demo">
-          <thead><tr><th>Saved</th><th>Status</th><th>Note</th></tr></thead>
-          <tbody id="outboxBody"></tbody>
-        </table>
-        <div class="outbox-more">
-          <button class="chipbtn" id="outboxRetry" type="button">Retry now</button>
-          <button class="chipbtn" id="outboxMoreBtn" type="button">Load 20 more</button>
-          <span id="outboxCount"></span>
-        </div>
-      </div>
-    </div>
-    <div class="card reveal">
-      <h3>Honest status, in plain language</h3>
-      <p>The outbox shows the last 20 notes with a clear state each — delivered,
-        waiting, or retrying with the reason one tap away. Older notes load
-        twenty at a time, or all at once.</p>
-      <div class="cutout"><span class="ok">Delivered</span> — filed in your vault</div>
-      <div class="cutout"><span class="warn">Retrying</span> — sidecar unreachable, will try again</div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ HOW IT WORKS ============ -->
-<section id="how">
+<section id="capture" class="band">
   <div class="wrap">
-    <p class="eyebrow reveal">How it works</p>
-    <h2 class="reveal">Three steps, about two seconds.</h2>
-    <div class="flow reveal" id="flowStrip" aria-hidden="true">
-      <div class="flow-node"><b>1 · Capture</b><small>Alt+Space, type, save</small></div>
-      <span class="flow-arrow">→</span>
-      <div class="flow-node"><b>2 · Saved locally</b><small>SQLite / Room outbox</small></div>
-      <span class="flow-arrow">→</span>
-      <div class="flow-node"><b>3 · Delivered</b><small>routed by #tag, retried</small></div>
+    <p class="kicker reveal">How it works</p>
+    <h2 class="reveal">Hotkey. Pop-up. Save.</h2>
+    <p class="lede reveal">One global hotkey works from any app, so the thought never has to wait.</p>
+    <ol class="steps">
+      <li class="step reveal">
+        <span class="num">1</span>
+        <h3>Press the hotkey</h3>
+        <p><kbd>Alt</kbd> + <kbd>Space</kbd> works from anywhere: browser, game, spreadsheet.</p>
+      </li>
+      <li class="step reveal">
+        <span class="num">2</span>
+        <h3>A pop-up appears</h3>
+        <p>A small box opens right where you're looking. Type the thought.</p>
+      </li>
+      <li class="step reveal">
+        <span class="num">3</span>
+        <h3>Save it</h3>
+        <p><kbd>Ctrl</kbd> + <kbd>Enter</kbd> saves and the pop-up is gone. Back to what you were doing.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ FILES ============ -->
+<section id="files">
+  <div class="wrap split">
+    <div class="reveal">
+      <p class="kicker">Every note finds its place</p>
+      <h2>Different notes, different files.</h2>
+      <p class="lede">Add a <span class="tagtxt">#tag</span> and the note goes to its own Markdown file.
+        Work in one, ideas in another, everything else in your main notes file. You set it up once.</p>
+      <p class="small-note">Works with plain Markdown folders, Obsidian, Logseq and AFFiNE.</p>
     </div>
-    <div class="steps">
-      <div class="step reveal"><span class="num">1</span><h3>Capture</h3><p>A global hotkey on Windows, a lockscreen reply on Android. Type and save — done.</p></div>
-      <div class="step reveal"><span class="num">2</span><h3>Saved locally</h3><p>The note hits the on-device outbox before anything touches the network.</p></div>
-      <div class="step reveal"><span class="num">3</span><h3>Delivered</h3><p>Tags pick the destination; failures stay retryable until they land.</p></div>
+    <div class="files reveal" aria-label="Example: where each note goes">
+      <div class="route">
+        <div class="route-note">Ask about the budget doc <span class="tagtxt">#work</span></div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <div class="route-file"><span class="fi" aria-hidden="true"></span>work.md</div>
+      </div>
+      <div class="route">
+        <div class="route-note">Reading list next to the inbox? <span class="tagtxt">#idea</span></div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <div class="route-file"><span class="fi" aria-hidden="true"></span>ideas.md</div>
+      </div>
+      <div class="route">
+        <div class="route-note">Buy milk <span class="tagtxt">#home</span></div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <div class="route-file"><span class="fi" aria-hidden="true"></span>home.md</div>
+      </div>
+      <div class="route">
+        <div class="route-note muted">Felt good after the walk</div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <div class="route-file"><span class="fi" aria-hidden="true"></span>notes.md</div>
+      </div>
     </div>
   </div>
 </section>
 
 <!-- ============ ANDROID ============ -->
-<section id="android">
-  <div class="wrap phone-row">
-    <div class="phone reveal" role="group" aria-label="Android capture demo">
-      <div class="phone-screen">
-        <div class="phone-notch"></div>
-        <div class="phone-body">
-          <div class="phone-title">Quick note</div>
-          <div class="phone-note" id="phoneNote">Idea: rooftop tomatoes <span class="tag">#garden</span></div>
-          <button class="phone-btn" id="phoneSave" type="button">Save note</button>
-          <div class="phone-saved" id="phoneSaved"></div>
-          <div class="phone-list"><div>14:32 · Idea: rooftop tomatoes #garden</div></div>
+<section id="android" class="band">
+  <div class="wrap">
+    <p class="kicker reveal">Android</p>
+    <h2 class="reveal">The same quick capture on your phone.</h2>
+    <p class="lede reveal">The app opens straight into the note box with the keyboard up. Every note you save is listed by day.</p>
+
+    <div class="mock phones">
+      <figure class="reveal">
+        <div class="phone light">
+          <div class="sbar"><span>9:41</span><span>▴ ◼ 82%</span></div>
+          <div class="appbar"><h3>Offnote</h3>
+            <span class="iconbtn"><svg class="ic"><use href="#i-list"/></svg><span class="badge"></span></span>
+            <span class="iconbtn"><svg class="ic"><use href="#i-gear"/></svg></span></div>
+          <div class="scr">
+            <div class="composer">
+              <div class="text">Ask about the Q1 budget doc before Friday <span style="color:var(--primary)">#work</span><span class="caret"></span></div>
+              <div class="tagprev">Files to <span class="chip">#work</span></div>
+              <div class="toolbar">
+                <span class="iconbtn"><svg class="ic"><use href="#i-pen"/></svg></span>
+                <span class="iconbtn"><svg class="ic"><use href="#i-mic"/></svg></span>
+                <span class="btn">Save</span>
+              </div>
+            </div>
+          </div>
+          <div class="kbd"><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span style="flex:5"></span><span></span></div></div>
         </div>
-      </div>
+        <figcaption>Type and save, keyboard already open</figcaption>
+      </figure>
+
+      <figure class="reveal">
+        <div class="phone dark">
+          <div class="sbar"><span>9:44</span><span>▴ ◼ 81%</span></div>
+          <div class="appbar back"><span class="iconbtn"><svg class="ic"><use href="#i-back"/></svg></span><h3>Notes</h3></div>
+          <div class="scr">
+            <div class="search"><svg class="ic"><use href="#i-search"/></svg>Search notes</div>
+            <div class="chips"><span class="fchip on"><svg class="ic s"><use href="#i-check"/></svg>All</span><span class="fchip">#idea</span><span class="fchip">#home</span><span class="fchip">#work</span></div>
+            <div class="list">
+              <div class="dayhead">Today</div>
+              <div class="card"><div class="body">Batch the grocery run with the pharmacy pickup</div>
+                <div class="tags"><span class="chip">#home</span></div>
+                <div class="foot"><span class="meta">9:43</span><span class="status"><i class="dot sent"></i>Sent</span></div></div>
+              <div class="card"><div class="body">Ask about the Q1 budget doc before Friday</div>
+                <div class="tags"><span class="chip">#work</span></div>
+                <div class="foot"><span class="meta">9:41</span><span class="status"><i class="dot sent"></i>Sent</span></div></div>
+              <div class="dayhead">Yesterday</div>
+              <div class="card"><div class="body">What if the reading list lived next to the inbox?</div>
+                <div class="tags"><span class="chip">#idea</span></div>
+                <div class="foot"><span class="meta">18:02</span><span class="status"><i class="dot sent"></i>Sent</span></div></div>
+            </div>
+            <div class="fab"><svg class="ic"><use href="#i-edit"/></svg>New note</div>
+          </div>
+        </div>
+        <figcaption>All your notes, grouped by day</figcaption>
+      </figure>
     </div>
+    <ul class="features">
+      <li class="feature reveal">
+        <span class="ficon" aria-hidden="true"><svg class="fic"><use href="#i-pen"/></svg></span>
+        <h3>Stylus input</h3>
+        <p>Write or sketch with a pen. Ink notes are saved like any other note.</p>
+      </li>
+      <li class="feature reveal">
+        <span class="ficon" aria-hidden="true"><svg class="fic"><use href="#i-mic"/></svg></span>
+        <h3>Voice input</h3>
+        <p>Record a voice note when typing is too slow.</p>
+      </li>
+      <li class="feature reveal">
+        <span class="ficon" aria-hidden="true"><svg class="fic"><use href="#i-edit"/></svg></span>
+        <h3>Voice transcription</h3>
+        <p>Turn recordings into text. Bring your own API key; nothing goes through us.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ LOCK SCREEN ============ -->
+<section id="lockscreen">
+  <div class="wrap split">
     <div class="reveal">
-      <p class="eyebrow">Android</p>
-      <h2>Capture from the lock screen.</h2>
-      <p>A persistent notification with a reply box saves a note <strong>without
-        unlocking</strong>, plus a home-screen widget and a Quick Settings tile.
-        <strong>Voice and ink</strong> notes work the same way — saved locally, routed by tag.</p>
-      <ul class="checks">
-        <li><strong>QR setup:</strong> scan the code on the desktop to fill the whole config.</li>
-        <li><strong>Encrypted config</strong> and a structured Settings screen, no raw YAML.</li>
-        <li><strong>Draft auto-save</strong> if the app leaves the screen mid-thought.</li>
-      </ul>
+      <p class="kicker">Lock screen</p>
+      <h2>Take a note without unlocking.</h2>
+      <p class="lede">Capture straight from the lock screen, using the Offnote notification or the
+        lock-screen widget<a href="#fn-widget" class="fnref" aria-describedby="fn-widget-label">*</a>.
+        The note is saved, and your phone stays locked.</p>
+      <p class="footnote" id="fn-widget"><span id="fn-widget-label">* Lock-screen widget:</span> works on Pixel.
+        Not working on Samsung One UI 9.5 yet.</p>
+    </div>
+    <div class="mock reveal lockwrap">
+      <div class="phone dark lockbg">
+        <div class="sbar" style="color:#E2E4E1"><span>9:43</span><span aria-label="Locked">🔒</span></div>
+        <div class="appbar back" style="color:#E2E4E1"><span class="iconbtn"><svg class="ic"><use href="#i-close"/></svg></span><h3>Quick note</h3></div>
+        <div class="scr">
+          <div class="composer">
+            <div class="text">Idea: batch the grocery run with the pharmacy pickup <span style="color:var(--primary)">#home</span><span class="caret"></span></div>
+            <div class="tagprev">Files to <span class="chip">#home</span></div>
+            <div class="toolbar">
+              <span class="iconbtn"><svg class="ic"><use href="#i-pen"/></svg></span>
+              <span class="iconbtn"><svg class="ic"><use href="#i-mic"/></svg></span>
+              <span class="btn">Save</span>
+            </div>
+          </div>
+          <div class="hint" style="color:#BEC6C2">Saving closes this. Unlock to see your notes.</div>
+        </div>
+        <div class="kbd"><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div><span></span><span style="flex:5"></span><span></span></div></div>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- ============ PRIVACY ============ -->
-<section id="privacy">
+<!-- ============ WEB ============ -->
+<section id="web" class="band">
   <div class="wrap">
-    <p class="eyebrow reveal">Private by design</p>
-    <h2 class="reveal">Your notes stay yours.</h2>
-    <p class="lede reveal">No account, no cloud in between. Notes live on your device and go
-      straight to <strong>your folders and your self-hosted AFFiNE</strong> — reachable
-      only inside your own network. Open source under
-      <strong>Apache-2.0</strong>, so you never have to take that on trust.</p>
-    <div class="cols2">
-      <div class="card reveal"><h3>Local-first</h3><p>Save never waits on the network, and delivery retries until it lands. Your data doesn't depend on our servers — there aren't any.</p></div>
-      <div class="card reveal"><h3>A tool, not a treadmill</h3><p>No streaks, no badges, no overdue counters, no AI sorting. Offnote is a fast capture box, and it stays one.</p></div>
+    <p class="kicker reveal">Web <span class="soon">Coming soon</span></p>
+    <h2 class="reveal">Your notes in the browser, on your own server.</h2>
+    <p class="lede reveal">A self-hosted web page that shows notes from every device in one timeline. Run it at home; your notes never pass through anyone else's cloud.</p>
+
+    <div class="mock browser light reveal" aria-label="Preview of the self-hosted web page">
+      <div class="chrome"><i></i><i></i><i></i><span>notes.home.lan</span></div>
+      <div class="topbar"><span class="wbrand"><span class="wmark">o</span>Offnote</span>
+        <nav class="tnav" aria-hidden="true"><span class="on">Notes</span><span>Settings</span></nav></div>
+      <div class="wlay">
+        <aside class="side">
+          <div><span class="vlink on">Timeline</span><span class="vlink">Untagged</span><span class="vlink">Archive</span></div>
+          <div><h4>Tags</h4>
+            <span class="trow on">#work<span class="c">12</span></span>
+            <span class="trow">#idea<span class="c">7</span></span>
+            <span class="trow">#home<span class="c">4</span></span></div>
+        </aside>
+        <div class="wmain">
+          <div class="wh1">Timeline</div>
+          <div class="wcomp">
+            <div class="text">Book the venue walkthrough for the 14th <span style="color:var(--primary)">#work</span><span class="caret"></span></div>
+            <div class="tb"><span class="kh"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span><span class="btn">Save</span></div>
+          </div>
+          <div class="search wsearch"><svg class="ic"><use href="#i-search"/></svg>Search notes</div>
+          <div class="dayhead">Today</div>
+          <div class="card wnote"><div class="body">Ask about the Q1 budget doc before Friday</div>
+            <div class="wfoot"><span class="chip">#work</span><span class="meta">09:41</span></div></div>
+          <div class="card wnote"><div class="body">Batch the grocery run with the pharmacy pickup</div>
+            <div class="wfoot"><span class="chip">#home</span><span class="meta">09:43</span></div></div>
+        </div>
+      </div>
     </div>
   </div>
 </section>
@@ -216,11 +282,10 @@
 <!-- ============ FINAL CTA ============ -->
 <section class="final">
   <div class="wrap">
-    <h2 class="reveal">Your next thought is 20 seconds away.</h2>
-    <p class="lede reveal" style="margin:0 auto 28px; text-align:center">Free and open source. Windows and Android today.</p>
-    <div class="hero-cta reveal">
-      <a class="btn" href="https://github.com/CreativeCheebs/offNote/releases">Download for Windows</a>
-      <a class="btn ghost" href="https://github.com/CreativeCheebs/offNote">Star on GitHub</a>
+    <h2 class="reveal">Get it out of your head.</h2>
+    <p class="lede reveal">Free and open source. Windows and Android today, web coming soon.</p>
+    <div class="cta-row center reveal">
+      <a class="cta" href="https://github.com/CreativeCheebs/offNote/releases">Download for Windows / Android</a>
     </div>
   </div>
 </section>
@@ -233,7 +298,7 @@
     <span class="spacer"></span>
     <a href="https://github.com/CreativeCheebs/offNote">GitHub</a>
     <a href="https://github.com/CreativeCheebs/offNote/releases">Releases</a>
-    <a href="https://github.com/CreativeCheebs/offNote/blob/main/LICENSE">Apache-2.0 licence</a>
+    <a href="https://github.com/CreativeCheebs/offNote/blob/main/LICENSE">Apache-2.0</a>
   </div>
 </footer>
 
