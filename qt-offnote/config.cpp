@@ -149,6 +149,10 @@ QString configSaveBlocker(const AppConfig &config) {
 }
 
 QString dataDir() {
+    if (QStandardPaths::isTestModeEnabled()) {
+        const QString testRoot = qEnvironmentVariable("OFFNOTE_TEST_DATA_DIR");
+        if (!testRoot.isEmpty()) return QDir::cleanPath(testRoot + "/QuickNote");
+    }
     QString base = qEnvironmentVariable("APPDATA");
     if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     return base + "/QuickNote";

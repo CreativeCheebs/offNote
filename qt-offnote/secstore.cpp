@@ -2,8 +2,11 @@
 
 #include "config.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <windows.h>
 #include <wincrypt.h>
 
@@ -16,21 +19,45 @@ QString tokenPath() {
 
 }  // namespace
 
-QString loadSyncToken() {
+SyncCredential loadSyncCredential() {
+    SyncCredential credential;
     QFile file(tokenPath());
-    if (!file.open(QIODevice::ReadOnly)) return QString();
+    if (!file.open(QIODevice::ReadOnly)) return credential;
     const QByteArray blob = file.readAll();
-    if (blob.isEmpty()) return QString();
+    if (blob.isEmpty()) return credential;
     DATA_BLOB in{static_cast<DWORD>(blob.size()), reinterpret_cast<BYTE *>(const_cast<char *>(blob.constData()))};
     DATA_BLOB out{};
-    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, 0, &out)) return QString();
-    const QString token = QString::fromUtf8(reinterpret_cast<char *>(out.pbData), static_cast<int>(out.cbData)).trimmed();
+    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, 0, &out)) return credential;
+    const QByteArray plain(reinterpret_cast<char *>(out.pbData), static_cast<int>(out.cbData));
     LocalFree(out.pbData);
-    return token;
+    const QJsonDocument doc = QJsonDocument::fromJson(plain);
+    if (doc.isObject()) {
+        const QJsonObject value = doc.object();
+        credential.token = value.value("token").toString();
+        credential.serverUrl = value.value("server_url").toString();
+        credential.username = value.value("username").toString();
+    } else {
+        // Legacy files held only the raw token. sync_owner in quicknote.db is
+        // the authority used to bind these safely during migration.
+        credential.token = QString::fromUtf8(plain).trimmed();
+    }
+    return credential;
 }
 
-bool saveSyncToken(const QString &token, QString *error) {
-    const QByteArray raw = token.toUtf8();
+QString loadSyncToken() {
+    return loadSyncCredential().token;
+}
+
+bool saveSyncCredential(const SyncCredential &credential, QString *error) {
+    if (credential.token.isEmpty() || credential.serverUrl.isEmpty() || credential.username.isEmpty()) {
+        if (error) *error = QStringLiteral("Sync account details are incomplete.");
+        return false;
+    }
+    QJsonObject value;
+    value["token"] = credential.token;
+    value["server_url"] = credential.serverUrl;
+    value["username"] = credential.username;
+    const QByteArray raw = QJsonDocument(value).toJson(QJsonDocument::Compact);
     DATA_BLOB in{static_cast<DWORD>(raw.size()), reinterpret_cast<BYTE *>(const_cast<char *>(raw.constData()))};
     DATA_BLOB out{};
     // Sealed to this Windows user on this machine; roaming or copying the
@@ -39,9 +66,10 @@ bool saveSyncToken(const QString &token, QString *error) {
         if (error) *error = QStringLiteral("Windows would not seal the sync token.");
         return false;
     }
-    QFile file(tokenPath());
-    const bool ok = file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
-                    file.write(reinterpret_cast<char *>(out.pbData), static_cast<qsizetype>(out.cbData)) == static_cast<qint64>(out.cbData);
+    QSaveFile file(tokenPath());
+    const bool ok = file.open(QIODevice::WriteOnly) &&
+                    file.write(reinterpret_cast<char *>(out.pbData), static_cast<qsizetype>(out.cbData)) == static_cast<qint64>(out.cbData) &&
+                    file.commit();
     LocalFree(out.pbData);
     if (!ok && error) *error = QStringLiteral("could not write the sync token file: ") + file.errorString();
     return ok;

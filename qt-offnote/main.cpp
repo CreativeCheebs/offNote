@@ -5,6 +5,7 @@
 #include "settingswindow.h"
 #include "shortcut.h"
 #include "store.h"
+#include "sync.h"
 #include "taghighlighter.h"
 
 #include <QAbstractNativeEventFilter>
@@ -321,6 +322,7 @@ int main(int argc, char **argv) {
     const HWND hwnd = reinterpret_cast<HWND>(window.winId());
 
     Delivery delivery;
+    Sync sync;
     QPointer<SettingsWindow> settings;
     Shortcut registered;
     bool hotkeyOn = false;
@@ -378,7 +380,11 @@ int main(int argc, char **argv) {
                                          "\n\nFix the file by hand (" + QDir::toNativeSeparators(configPath()) + "), then try again.");
                 return;
             }
-            settings = new SettingsWindow(config, [&] { return applyConfig(); }, [&] { delivery.kick(); });
+            settings = new SettingsWindow(config, [&] {
+                const QString warning = applyConfig();
+                sync.kick();
+                return warning;
+            }, [&] { delivery.kick(); }, [&] { sync.kick(); });
         }
         settings->showPage(page);
     };
@@ -393,22 +399,30 @@ int main(int argc, char **argv) {
         }
         if (settings) settings->refreshOutbox();
     };
+    sync.onFinished = [&](const SyncResult &result) {
+        if (!settings || result.skipped) return;
+        if (result.ok) settings->showSyncMessage("Last sync completed.", true);
+        else settings->showSyncMessage(result.error, false);
+    };
     window.onSaved = [&] {
         ++pendingCount;  // until the background pass reports the real number
         updateTray();
         delivery.kick();
+        sync.kick();
     };
 
     menu.addAction("New note", &window, &CaptureWindow::openNote);
     outboxAction = menu.addAction("Outbox");
     QObject::connect(outboxAction, &QAction::triggered, [&] { openSettings(SettingsWindow::Outbox); });
     QObject::connect(menu.addAction("Settings..."), &QAction::triggered, [&] { openSettings(SettingsWindow::Connections); });
+    QObject::connect(menu.addAction("Connect web account..."), &QAction::triggered, [&] { openSettings(SettingsWindow::Sync); });
     retryAction = menu.addAction("Retry pending now");
     QObject::connect(retryAction, &QAction::triggered, [&] { delivery.kick(); });
     QObject::connect(menu.addAction("Reload config"), &QAction::triggered, [&] {
         const QString warning = applyConfig();
         tray.showMessage("Offnote", warning.isEmpty() ? QString("Config reloaded.") : warning);
         delivery.kick();
+        sync.kick();
     });
     menu.addSeparator();
     menu.addAction("Quit", &app, &QApplication::quit);
@@ -427,20 +441,22 @@ int main(int argc, char **argv) {
         updateTray();
     }
 
-    // Deliver anything left over from last time, then sweep every 30 seconds so notes queued
-    // while a destination was unreachable still go out on their own.
+    // Deliver and sync after startup and every 30 seconds. Both paths retry
+    // from the durable local outbox and sync never gets between save and local persistence.
     QTimer sweep;
-    QObject::connect(&sweep, &QTimer::timeout, [&] { delivery.kick(); });
+    QObject::connect(&sweep, &QTimer::timeout, [&] { delivery.kick(); sync.kick(); });
     sweep.start(30000);
     delivery.kick();
+    sync.kick();
 
     QObject::connect(&app, &QApplication::aboutToQuit, [&] {
         tray.hide();
         window.flushDraft();
         Delivery::waitForIdle(5000);
+        Sync::waitForIdle(5000);
     });
 
-    openSettings(SettingsWindow::Connections);
+    openSettings(loadSyncToken().isEmpty() ? SettingsWindow::Sync : SettingsWindow::Connections);
     const int result = app.exec();
     if (hotkeyOn) UnregisterHotKey(hwnd, 1);
     if (instance) CloseHandle(instance);

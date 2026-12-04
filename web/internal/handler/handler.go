@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -169,14 +170,15 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/settings", s.requireAuthJSON(s.apiPutSettings))
 	m.HandleFunc("POST /api/sync/push", s.requireAuthJSON(s.apiSyncPush))
 	m.HandleFunc("GET /api/sync/pull", s.requireAuthJSON(s.apiSyncPull))
-	// Pairing + devices: QR enrollment mints a single-use code, the phone
-	// redeems it for its own per-device token. Passwords never leave the
-	// login form.
-	m.HandleFunc("POST /api/pair", s.requireAuthJSON(s.apiNewPairing))
+	// A signed-in browser or authorized native client can mint a one-time
+	// code; the native client redeems it without relying on the browser session.
+	m.HandleFunc("POST /api/pair", s.requirePairingAuth(s.apiNewPairing))
 	m.HandleFunc("POST /api/pair/redeem", s.apiRedeemPairing)
 	m.HandleFunc("GET /api/devices", s.requireAuthJSON(s.apiDevices))
 	m.HandleFunc("POST /api/devices", s.requireAuthJSON(s.apiMintDevice))
-	m.HandleFunc("DELETE /api/devices/{id}", s.requireAuthJSON(s.apiRevokeDevice))
+	m.HandleFunc("PUT /api/devices/{id}", s.requireBrowserMutationAuth(s.apiRenameDevice))
+	m.HandleFunc("DELETE /api/devices/{id}", s.requirePairingAuth(s.apiRevokeDevice))
+	m.HandleFunc("DELETE /api/device/self", s.apiRevokeSelf)
 }
 
 //go:embed all:static
@@ -251,6 +253,67 @@ func (s *Server) requireAuthJSON(next func(http.ResponseWriter, *http.Request, a
 		defer udb.Close()
 		next(w, r, u, udb)
 	}
+}
+
+// requirePairingAuth protects browser cookie requests with same-origin checks
+// while preserving bearer-token access for native clients. CORS is not enabled.
+func (s *Server) requirePairingAuth(next func(http.ResponseWriter, *http.Request, auth.User, *sql.DB)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setNoStore(w)
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") && !sameOriginRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "same-origin request required"})
+			return
+		}
+		if rateLimitedBy(w, r, pairingIssueGate) {
+			return
+		}
+		s.requireAuthJSON(next)(w, r)
+	}
+}
+
+func (s *Server) requireBrowserMutationAuth(next func(http.ResponseWriter, *http.Request, auth.User, *sql.DB)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setNoStore(w)
+		if r.Header.Get("Authorization") != "" || !sameOriginRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "same-origin browser session required"})
+			return
+		}
+		s.requireAuthJSON(next)(w, r)
+	}
+}
+
+func sameOriginRequest(r *http.Request) bool {
+	if site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); site != "" && site != "same-origin" {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		origin = strings.TrimSpace(r.Referer())
+	}
+	if origin == "" || r.Host == "" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Host == "" {
+		return false
+	}
+	expectedScheme := "http"
+	if r.TLS != nil || strings.EqualFold(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]), "https") {
+		expectedScheme = "https"
+	}
+	if !strings.EqualFold(u.Scheme, expectedScheme) || !strings.EqualFold(u.Host, r.Host) {
+		return false
+	}
+	if r.Header.Get("Origin") != "" && (u.Path != "" || u.RawQuery != "" || u.Fragment != "") {
+		return false
+	}
+	return true
+}
+
+func setNoStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store, private")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
@@ -331,7 +394,10 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logoutAllPost(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {
-	auth.EndAllSessions(s.AuthDB, u.ID)
+	if err := auth.EndAllSessions(s.AuthDB, u.ID); err != nil {
+		http.Error(w, "Could not sign out everywhere.", http.StatusInternalServerError)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
@@ -483,9 +549,9 @@ func (s *Server) filterFrom(r *http.Request, singleTag string) notes.Filter {
 // Version is shown on the About page and /api/version. Semantic versioning:
 // new features bump MINOR, fixes PATCH, breaking format changes MAJOR.
 // Change notes live in web/CHANGELOG.md.
-const Version = "1.2.0"
+const Version = "1.3.0"
 
-// loginGate is a per-IP fixed window: 10 password attempts a minute.
+// loginGate is a per-IP fixed window for login and other sensitive actions.
 // bcrypt is deliberately slow, so unbounded guessing is also a CPU-DoS.
 type loginGate struct {
 	mu    sync.Mutex
@@ -495,6 +561,8 @@ type loginGate struct {
 
 var gate = &loginGate{hits: map[string][]time.Time{}, limit: 10}
 var syncGate = &loginGate{hits: map[string][]time.Time{}, limit: 60}
+var pairingIssueGate = &loginGate{hits: map[string][]time.Time{}, limit: 5}
+var pairingIssueUserGate = &loginGate{hits: map[string][]time.Time{}, limit: 10}
 
 func (g *loginGate) allow(ip string) bool {
 	g.mu.Lock()
@@ -982,6 +1050,7 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request, u auth.User, ud
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
+	setNoStore(w)
 	tags, _ := notes.TagCounts(udb)
 	baseURL, model := embedSettings(udb)
 	missing := notes.MissingCount(udb)
@@ -1169,9 +1238,15 @@ func (s *Server) apiSyncPull(w http.ResponseWriter, r *http.Request, _ auth.User
 	writeJSON(w, 200, map[string]interface{}{"notes": items})
 }
 
-// apiNewPairing mints a short-lived single-use code for QR enrollment.
-// Only an already signed-in session may mint one.
+// apiNewPairing mints a short-lived single-use code from an authenticated
+// browser session or native device token. Codes are returned only in a
+// no-store response body, never in a URL.
 func (s *Server) apiNewPairing(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {
+	if !pairingIssueUserGate.allow("user:" + strconv.FormatInt(u.ID, 10)) {
+		w.Header().Set("Retry-After", "60")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Too many codes requested - wait a minute and try again."})
+		return
+	}
 	code, exp, err := auth.NewPairingCode(s.AuthDB, u.ID, 10)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "could not create a pairing code"})
@@ -1183,6 +1258,7 @@ func (s *Server) apiNewPairing(w http.ResponseWriter, r *http.Request, u auth.Us
 // apiRedeemPairing trades a code for a per-device token. The code is the
 // only credential; used, expired, and wrong codes fail alike.
 func (s *Server) apiRedeemPairing(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
 	if rateLimited(w, r) {
 		return
 	}
@@ -1203,6 +1279,7 @@ func (s *Server) apiRedeemPairing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiDevices(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {
+	setNoStore(w)
 	devs, err := auth.Devices(s.AuthDB, u.ID)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "could not load devices"})
@@ -1217,6 +1294,7 @@ func (s *Server) apiDevices(w http.ResponseWriter, r *http.Request, u auth.User,
 // apiMintDevice mints a token for a label (desktop login flow: sign in
 // with the password once, mint a device token, forget the password).
 func (s *Server) apiMintDevice(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {
+	setNoStore(w)
 	var in struct {
 		Label string `json:"label"`
 	}
@@ -1233,9 +1311,53 @@ func (s *Server) apiMintDevice(w http.ResponseWriter, r *http.Request, u auth.Us
 }
 
 func (s *Server) apiRevokeDevice(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {
+	setNoStore(w)
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	auth.RevokeDevice(s.AuthDB, u.ID, id)
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) apiRenameDevice(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid device ID"})
+		return
+	}
+	var in struct { Label string `json:"label"` }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "send {label}"})
+		return
+	}
+	label, err := auth.ValidateDeviceLabel(in.Label)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := auth.RenameDevice(s.AuthDB, u.ID, id, label); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not rename device"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"label": label})
+}
+
+// apiRevokeSelf lets a native client revoke only the device represented by
+// its bearer token. Cookie sessions are deliberately not accepted.
+func (s *Server) apiRevokeSelf(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+	header := r.Header.Get("Authorization")
+	if !strings.HasPrefix(header, "Bearer ") {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "device bearer token required"})
+		return
+	}
+	if err := auth.RevokeDeviceToken(s.AuthDB, strings.TrimPrefix(header, "Bearer ")); err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unknown or revoked device"})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {

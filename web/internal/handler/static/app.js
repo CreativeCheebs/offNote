@@ -112,6 +112,54 @@
     if (mq.addEventListener) mq.addEventListener("change", apply);
   }
 
+  function initLinkedDevices() {
+    var list = document.getElementById("device-list");
+    var listStatus = document.getElementById("devices-status");
+    if (!list || !listStatus) return;
+
+    async function loadDevices(message) {
+      list.replaceChildren();
+      listStatus.textContent = "Loading devices…";
+      try {
+        var response = await fetch("/api/devices", { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) throw new Error("Could not load devices.");
+        var data = await response.json();
+        (data.devices || []).forEach(function (device) {
+          var item = document.createElement("li");
+          var label = document.createElement("span");
+          label.textContent = (device.Label || "Offnote device") + (device.Revoked ? " (revoked)" : "");
+          item.appendChild(label);
+          if (!device.Revoked) {
+            var revoke = document.createElement("button");
+            revoke.type = "button";
+            revoke.className = "btn ghost";
+            revoke.textContent = "Revoke";
+            revoke.addEventListener("click", async function () {
+              if (!window.confirm("Revoke this device? It will stop syncing.")) return;
+              revoke.disabled = true;
+              try {
+                var result = await fetch("/api/devices/" + encodeURIComponent(device.ID), {
+                  method: "DELETE", credentials: "same-origin", cache: "no-store"
+                });
+                if (!result.ok) throw new Error("Could not revoke this device.");
+                await loadDevices("Device revoked.");
+              } catch (err) {
+                revoke.disabled = false;
+                listStatus.textContent = err instanceof Error ? err.message : "Could not revoke this device.";
+              }
+            });
+            item.appendChild(revoke);
+          }
+          list.appendChild(item);
+        });
+        listStatus.textContent = message || (list.children.length ? "" : "No linked devices yet.");
+      } catch (err) {
+        listStatus.textContent = err instanceof Error ? err.message : "Could not load devices.";
+      }
+    }
+    loadDevices();
+  }
+
   // Copy buttons: clipboard API with an execCommand fallback.
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-copy]");
@@ -141,6 +189,7 @@
     initToasts();
     initComposer();
     initSidepanel();
+    initLinkedDevices();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

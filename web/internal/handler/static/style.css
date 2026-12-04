@@ -606,6 +606,16 @@ a { color: var(--primary); }
 .checkline input { width: 18px; height: 18px; accent-color: var(--primary); margin-top: 2px; }
 .btnrow { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
 .btnrow form { margin: 0; }
+.pairing-code-panel { margin-top: var(--s3); }
+.pairing-code {
+  display: inline-block; margin: 0 0 var(--s2); padding: 10px 14px;
+  border: 1px solid var(--outline); border-radius: var(--radius-sm);
+  background: var(--surface-lowest); color: var(--on-surface);
+  font: 600 20px ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: .12em; overflow-wrap: anywhere; user-select: all;
+}
+.device-list { display: grid; gap: var(--s2); padding: 0; margin: var(--s3) 0 0; list-style: none; }
+.device-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 
 /* about */
 .wrap.narrow h2 { margin-top: var(--s8); }

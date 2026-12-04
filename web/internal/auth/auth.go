@@ -12,6 +12,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"offnote-web/internal/db"
 
@@ -27,8 +29,8 @@ var steps = []db.Step{
 		// Per-device sync tokens: only hashes touch the disk. A token is
 		// shown once at mint time and never again.
 		`CREATE TABLE IF NOT EXISTS device_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, label TEXT NOT NULL DEFAULT '', token_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT, expires_at TEXT NOT NULL, revoked_at TEXT)`,
-		// Single-use pairing codes for QR enrollment: short-lived, sync scope
-		// is implied (they only mint device tokens).
+		// Single-use pairing codes for native client enrollment: short-lived,
+		// sync scope is implied (they only mint device tokens).
 		`CREATE TABLE IF NOT EXISTS pairing_codes (code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT)`,
 	}},
 }
@@ -146,9 +148,26 @@ func EndSession(sqldb *sql.DB, token string) {
 	sqldb.Exec(`DELETE FROM sessions WHERE token = ?`, token)
 }
 
-func EndAllSessions(sqldb *sql.DB, userID int64) {
-	sqldb.Exec(`DELETE FROM sessions WHERE user_id = ?`, userID)
-	sqldb.Exec(`UPDATE device_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, now(), userID)
+func EndAllSessions(sqldb *sql.DB, userID int64) error {
+	tx, err := sqldb.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stamp := now()
+	for _, query := range []struct {
+		sql  string
+		args []interface{}
+	}{
+		{`DELETE FROM sessions WHERE user_id = ?`, []interface{}{userID}},
+		{`UPDATE device_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, []interface{}{stamp, userID}},
+		{`UPDATE pairing_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL`, []interface{}{stamp, userID}},
+	} {
+		if _, err := tx.Exec(query.sql, query.args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
@@ -173,6 +192,40 @@ type Device struct {
 	Created  string
 	LastUsed string
 	Revoked  bool
+}
+
+// ValidateDeviceLabel accepts a short, readable name for a linked device.
+func ValidateDeviceLabel(label string) (string, error) {
+	label = strings.TrimSpace(label)
+	if label == "" || !utf8.ValidString(label) || utf8.RuneCountInString(label) > 80 {
+		return "", errors.New("device name must be 1 to 80 characters")
+	}
+	for _, r := range label {
+		if unicode.IsControl(r) {
+			return "", errors.New("device name cannot contain control characters")
+		}
+	}
+	return label, nil
+}
+
+// RenameDevice updates only a device owned by the signed-in account.
+func RenameDevice(sqldb *sql.DB, userID, deviceID int64, label string) error {
+	label, err := ValidateDeviceLabel(label)
+	if err != nil {
+		return err
+	}
+	res, err := sqldb.Exec(`UPDATE device_tokens SET label = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, label, deviceID, userID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // MintDevice creates a per-device sync token. The raw token is returned
@@ -233,7 +286,27 @@ func RevokeDevice(sqldb *sql.DB, userID, deviceID int64) {
 	sqldb.Exec(`UPDATE device_tokens SET revoked_at = ? WHERE id = ? AND user_id = ?`, now(), deviceID, userID)
 }
 
-// PairingCode is a short-lived single-use QR enrollment code.
+// RevokeDeviceToken revokes only the device represented by this bearer token.
+// The raw token is hashed before it is compared with stored credentials.
+func RevokeDeviceToken(sqldb *sql.DB, raw string) error {
+	res, err := sqldb.Exec(
+		`UPDATE device_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`,
+		now(), hashToken(strings.TrimSpace(raw)), now(),
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("unknown or revoked device")
+	}
+	return nil
+}
+
+// PairingCode is a short-lived single-use code for native client enrollment.
 func NewPairingCode(sqldb *sql.DB, userID int64, minutes int) (code, expires string, err error) {
 	raw := make([]byte, 9)
 	if _, err := rand.Read(raw); err != nil {
@@ -241,10 +314,22 @@ func NewPairingCode(sqldb *sql.DB, userID int64, minutes int) (code, expires str
 	}
 	code = hex.EncodeToString(raw)
 	exp := time.Now().UTC().Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339)
-	if _, err := sqldb.Exec(
+	tx, err := sqldb.Begin()
+	if err != nil {
+		return "", "", err
+	}
+	defer tx.Rollback()
+	stamp := now()
+	if _, err := tx.Exec(`UPDATE pairing_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL`, stamp, userID); err != nil {
+		return "", "", err
+	}
+	if _, err := tx.Exec(
 		`INSERT INTO pairing_codes (code, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
-		code, userID, now(), exp,
+		code, userID, stamp, exp,
 	); err != nil {
+		return "", "", err
+	}
+	if err := tx.Commit(); err != nil {
 		return "", "", err
 	}
 	return code, exp, nil
@@ -258,20 +343,24 @@ func RedeemPairing(sqldb *sql.DB, code, label string, days int) (User, string, e
 		return User{}, "", err
 	}
 	defer tx.Rollback()
-	var userID int64
-	err = tx.QueryRow(
-		`SELECT user_id FROM pairing_codes WHERE code = ? AND used_at IS NULL AND expires_at > ?`,
-		strings.TrimSpace(code), now(),
-	).Scan(&userID)
+	stamp := now()
+	res, err := tx.Exec(
+		`UPDATE pairing_codes SET used_at = ? WHERE code = ? AND used_at IS NULL AND expires_at > ?`,
+		stamp, strings.TrimSpace(code), stamp,
+	)
 	if err != nil {
-		return User{}, "", errors.New("that code is used, expired, or wrong")
-	}
-	if _, err := tx.Exec(`UPDATE pairing_codes SET used_at = ? WHERE code = ?`, now(), strings.TrimSpace(code)); err != nil {
 		return User{}, "", err
+	}
+	used, err := res.RowsAffected()
+	if err != nil {
+		return User{}, "", err
+	}
+	if used != 1 {
+		return User{}, "", errors.New("that code is used, expired, or wrong")
 	}
 	var u User
 	var admin int
-	if err := tx.QueryRow(`SELECT id, username, is_admin FROM users WHERE id = ?`, userID).Scan(&u.ID, &u.Username, &admin); err != nil {
+	if err := tx.QueryRow(`SELECT users.id, users.username, users.is_admin FROM users JOIN pairing_codes ON pairing_codes.user_id = users.id WHERE pairing_codes.code = ?`, strings.TrimSpace(code)).Scan(&u.ID, &u.Username, &admin); err != nil {
 		return User{}, "", err
 	}
 	u.IsAdmin = admin != 0
@@ -282,7 +371,7 @@ func RedeemPairing(sqldb *sql.DB, code, label string, days int) (User, string, e
 	exp := time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour).Format(time.RFC3339)
 	if _, err := tx.Exec(
 		`INSERT INTO device_tokens (user_id, label, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
-		userID, strings.TrimSpace(label), hashToken(raw), now(), exp,
+		u.ID, strings.TrimSpace(label), hashToken(raw), now(), exp,
 	); err != nil {
 		return User{}, "", err
 	}

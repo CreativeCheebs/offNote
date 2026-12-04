@@ -4,6 +4,11 @@
 
 - Simplify the timeline sidebar and account settings, and fix nested forms that interfered with filters and note actions.
 
+## 1.3.0
+
+- Link the desktop from signed-in web Settings with a short-lived one-time code; manage linked devices and revoke this device from Qt.
+- Harden pairing responses against caching and cross-site requests; signing out everywhere also invalidates pending codes.
+
 Semantic versioning: new features bump MINOR, fixes PATCH, breaking
 formats bump MAJOR. The running version is shown on the About page and at
 `GET /api/version`.

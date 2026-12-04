@@ -1,11 +1,11 @@
 ## Sync security review (read-only)
 
-Context taken from `web/internal/auth/auth.go` (32-byte hex sessions, 30-day expiry, bcrypt, `EndSession`/`EndAllSessions`), `web/internal/handler/handler.go` (`requireAuthJSON` cookie-only sync, login-only rate gate 10/min/IP trusting `X-Forwarded-For`, `Secure` cookie deliberately off for LAN HTTP), `qt-offnote/config.cpp` (plaintext `%APPDATA%/QuickNote/config.yaml`), `Android/.../ConfigStore.kt` (EncryptedSharedPreferences) and `QrLogin.kt` (`OFFNOTE1:` + base64 YAML), and `DECISIONS.md` Q3/Q6.
+Context taken from `web/internal/auth/auth.go` (32-byte hex sessions, 30-day expiry, bcrypt, `EndSession`/`EndAllSessions`, hashed device tokens, and single-use pairing codes), `web/internal/handler/handler.go` (`requireAuthJSON` cookie or bearer auth, pairing origin checks and rate gates, `Secure` cookie deliberately off for LAN HTTP), `qt-offnote/config.cpp` (plaintext `%APPDATA%/QuickNote/config.yaml`), `Android/.../ConfigStore.kt` (EncryptedSharedPreferences) and `QrLogin.kt` (`OFFNOTE1:` + base64 YAML), and `DECISIONS.md` Q3/Q6.
 
 ### 1. Threat model: home-LAN note server
 
 Readers/modifiers of notes: anyone with a valid session/token (full read/write via push/pull); anyone who can read the per-user SQLite file on the server host; anyone holding a device backup. LAN position matters: a passive sniffer on open Wi-Fi/Ethernet sees everything over cleartext HTTP, including cookies and any Bearer token. An active LAN attacker can also proxy/modify. A malicious guest on the home Wi-Fi is in the same position.
-- Leaked QR photo (screen, screenshot, camera roll, shoulder-surf): today yields the full YAML — sidecar token plus transcription API key. Under the plan as stated it would additionally yield a sync Bearer token: full note history read plus forged-note write until revocation. QR codes are long-lived once photographed; treat them as already exfiltrated.
+- Leaked QR photo (screen, screenshot, camera roll, shoulder-surf): the current Qt phone QR carries its settings YAML, including sidecar tokens, and a sync pairing code when linked; its sender strips the transcription API key before encoding. The pairing code is single-use and expires, while sidecar tokens remain sensitive. Earlier payloads that included the API key remain a historical exposure if photographed; photographed QR contents cannot be recalled.
 - Stolen phone: secrets sit in EncryptedSharedPreferences (keys in Android Keystore). A locked, modern phone gives meaningful protection; an unlocked/rooted phone or coerced unlock yields the sync token and transcription key, so remote revocation is the only recovery.
 - Stolen laptop: worst case. `config.yaml` and `quicknote.db` are plaintext on disk. Thief gets sync token, sidecar token, transcription key, and note history, with no OS-keystore barrier. Backups and `.bak-qt` copies widen this.
 
@@ -18,7 +18,17 @@ Recommend per-device opaque Bearer tokens for native clients, not passwords and 
 
 ### 3. QR-as-credential-carrier verdict
 
-Must not carry a long-lived credential. The current `OFFNOTE1:` + full-YAML QR already bundles sidecar token and transcription key (open Q6) — adding a sync token makes a photograph equivalent to account takeover. Required shape: QR carries only the server URL plus a short-lived single-use pairing code (5–10 min, one redemption, sync-scope only); the phone exchanges it over the authenticated channel for its own per-device token, which is stored encrypted and never displayed again. Typing a secret on the phone is acceptable fallback and strictly better than a credential QR. If v1 must ship a credential QR for convenience, constrain it hard: single-use, 5-minute expiry, sync-scope only, excluding transcription/sidecar keys — and treat that as tech debt, not the design.
+Desktop linking uses the same 10-minute, single-use code without a QR: a signed-in
+web Settings page mints it with `POST /api/pair`, displays the server origin and
+code, and sends the code only in the response body with `Cache-Control: no-store`.
+Qt redeems it with `POST /api/pair/redeem` and receives its own device token.
+Browser issuance requires same-origin request metadata and is rate limited; the
+code is not placed in a GET URL, cache, or persistent browser storage. Issuing a
+replacement invalidates the previous pending code. **Sign out everywhere**
+transactionally ends sessions, revokes device tokens, and invalidates pending
+codes. This desktop flow does not change the separate phone QR import flow.
+
+Must not carry a long-lived credential. The earlier review treated the `OFFNOTE1:` full-config QR as carrying both sidecar and transcription credentials. Current Qt code still includes sidecar tokens but strips the transcription `api_key` before serializing either phone QR payload version; this historical concern remains relevant to older payloads and any future change that restores the key (open Q6) — adding a sync token makes a photograph equivalent to account takeover. Required shape: QR carries only the server URL plus a short-lived single-use pairing code (5–10 min, one redemption, sync-scope only); the phone exchanges it over the authenticated channel for its own per-device token, which is stored encrypted and never displayed again. Typing a secret on the phone is acceptable fallback and strictly better than a credential QR. If v1 must ship a credential QR for convenience, constrain it hard: single-use, 5-minute expiry, sync-scope only, excluding transcription/sidecar keys — and treat that as tech debt, not the design.
 
 ### 4. Transport: cleartext LAN HTTP Bearer
 

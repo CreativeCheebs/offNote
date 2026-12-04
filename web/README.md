@@ -24,21 +24,46 @@ go test ./...
 go run ./cmd/web            # :8080, ./data
 ```
 
-## Deploy (Linux `192.168.0.8`, passwordless SSH as `aakash`)
+## Link the desktop app
 
-The server keeps `~/offnote-web` (this folder's deploy files + the Linux
-binary) and a Docker volume for `/data`. After every change: rebuild the
-Linux binary, copy everything over, rebuild the image and restart.
+Sign in to the web companion, open **Settings**, and choose **Connect
+desktop**. Enter the displayed server URL and code in Offnote on the PC under
+**Settings → Sync → One-time code from web Settings**. The code expires in
+10 minutes and works once. It is returned in a no-store POST response, never in
+a URL or QR image. The **Linked devices** list in web Settings can revoke a
+device later; **Sign out everywhere** also invalidates pending pairing codes.
+
+## Deploy
+
+Build the Linux binary and Docker image from Windows with:
 
 ```powershell
-# From X:\Personal\Offnote\web
-$env:GOOS = 'linux'; $env:CGO_ENABLED = '0'
-go build -trimpath -ldflags '-s -w' -o offnote-web ./cmd/web
-scp offnote-web Dockerfile compose.yaml aakash@192.168.0.8:offnote-web/
-ssh aakash@192.168.0.8 'cd ~/offnote-web && docker compose up --build -d && sleep 3 && curl -sf http://localhost:8091/health && docker ps --filter name=offnote-web --format "{{.Status}}"'
+.\build.ps1
 ```
 
-Open `http://192.168.0.8:8091`. The first account registered is the admin.
+This writes `release/offnote-web`, `release/Dockerfile`, and
+`release/compose.yaml`. It needs Go, but does not require Docker Desktop. Add
+`-BuildImage` to also build the local `offnote-web:release` image when Docker
+is available. Deployment builds the image on the Linux host from this same
+release bundle. Pass the SSH target and an absolute remote directory:
+
+```powershell
+.\deploy.ps1 -SshTarget 'user@host' -RemoteDir '/home/user/offnote-web'
+```
+
+The deployment uploads to a unique staging directory and uses a remote lock to
+prevent concurrent releases. It keeps timestamped copies of the prior files,
+rebuilds and restarts the Compose service, then polls the candidate container's
+health state for up to 120 seconds (the configured health probe interval is
+30 seconds). It also confirms the `/data` mount still
+uses the same named volume; on a first install, it checks that the volume has
+the expected Compose volume and project labels. If deployment or either check
+fails, it restores the prior files and attempts to restart the prior release.
+Signals during a rollout also trigger rollback before the deployment lock is
+released. The script never
+runs `docker compose down -v`; the named `offnote-web-data` volume containing
+all SQLite databases remains mounted. Keep real connection details outside
+tracked files. The first account registered is the admin.
 
 ## Data
 

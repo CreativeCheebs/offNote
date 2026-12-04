@@ -28,6 +28,12 @@
       <form action="/logout-all" method="post"><button class="btn ghost" type="submit">Sign out everywhere</button></form>
     </div>
   </section>
+  <section class="group" aria-labelledby="g-devices" id="linked-devices">
+    <h2 class="section" id="g-devices">Linked devices</h2>
+    <p class="lede">In Offnote on your PC, open Settings &gt; Sync and enter this server's address, your username, and password. Your computer appears here after it connects. You can rename or revoke it here.</p>
+    <p id="devices-status" role="status" aria-live="polite">Loading devices…</p>
+    <ul id="device-list" class="device-list"></ul>
+  </section>
   <section class="group" aria-labelledby="g-data">
     <h2 class="section" id="g-data">Your data</h2>
     <a class="btn ghost" href="/export">Download all notes</a>

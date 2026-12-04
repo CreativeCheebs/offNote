@@ -65,6 +65,14 @@ Tray, Settings...:
   on Save and the previous one is kept if another program already owns the new one.
 - **General**: start with Windows (a per-user `Run` entry named `OffnoteQt`), data
   folder paths.
+- **Sync**: enter the web server URL, username, and password, then sign in. The
+  desktop device is named after your Windows computer in the web account. Connecting
+  shares eligible unsynced notes already in this PC's outbox and future notes
+  with that account; notes from the account arrive here. Sync runs after a
+  connection, after each save, at startup and every 30 seconds. The per-device
+  token and its server/account binding are sealed with Windows DPAPI; passwords
+  are never stored. Existing token files are migrated only
+  when the local database's saved account binding matches the server URL.
 - **Phone login**: a QR code holding these settings (`OFFNOTE1:` + base64 of
   `config.yaml`). Scan it from the Android app's Settings to copy the settings
   over. Anyone who scans it gets your connections, including sidecar tokens. The code

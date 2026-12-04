@@ -1,5 +1,6 @@
-// Plain-assert tests for the routing, config and delivery core. They run against a scratch
-// %APPDATA% (never the real one) and, when OFFNOTE_TEST_SIDECAR is set, against a local
+// Plain-assert tests for the routing, config and delivery core. App data is
+// isolated under a scratch test root, while Windows DPAPI uses the real profile.
+// When OFFNOTE_TEST_SIDECAR is set, tests also run against a local
 // stub of the AFFiNE sidecar (see sidecar_stub.py).
 #include "../config.h"
 #include "../delivery.h"
@@ -19,6 +20,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <cstdio>
@@ -162,7 +164,7 @@ static void testWriters() {
 
 static void testRetry(const QString &sidecar) {
     QTemporaryDir dir;
-    qputenv("APPDATA", dir.path().toLocal8Bit());
+    qputenv("OFFNOTE_TEST_DATA_DIR", dir.path().toLocal8Bit());
     QFile blocker(dir.filePath("QuickNote/blocker"));
     QDir().mkpath(dir.filePath("QuickNote"));
     CHECK(blocker.open(QIODevice::WriteOnly));
@@ -513,8 +515,8 @@ static void testStoreMigrations() {
 
 static void testRetryRefusesNewerDb() {
     QTemporaryDir dir;
-    const QByteArray saved = qgetenv("APPDATA");
-    qputenv("APPDATA", dir.path().toLocal8Bit());
+    const QByteArray saved = qgetenv("OFFNOTE_TEST_DATA_DIR");
+    qputenv("OFFNOTE_TEST_DATA_DIR", dir.path().toLocal8Bit());
     AppConfig c;
     c.defaultConnection = "personal";
     c.connections = {{"personal", "markdown", "notes", {}, {}, {}}};
@@ -526,7 +528,7 @@ static void testRetryRefusesNewerDb() {
     CHECK(r.error.contains("newer Offnote") && r.delivered == 0);
     CHECK(!QDir(dir.filePath("QuickNote/notes")).exists());  // nothing was sent
     CHECK(dumpDb(dbPath()) == before);
-    qputenv("APPDATA", saved);
+    qputenv("OFFNOTE_TEST_DATA_DIR", saved);
 }
 
 static void testDraft() {
@@ -766,19 +768,43 @@ static void testQrV2() {
 }
 
 static void testSyncTokenStore() {
-    // DPAPI round-trip in the scratch profile; nothing long-lived to assert beyond it.
+    // DPAPI keeps the per-device bearer and its web-service binding out of config.yaml.
     QString err;
-    CHECK(saveSyncToken("tok-abc-123", &err));
+    const SyncCredential saved{"tok-abc-123", "http://notes.example.test:8091/offnote", "demo"};
+    CHECK(sameSyncServerBase("http://notes.example.test:8091/offnote/", saved.serverUrl));
+    CHECK(sameSyncServerBase("http://notes.example.test/offnote", "http://notes.example.test:80/offnote"));
+    CHECK(!sameSyncServerBase("http://notes.example.test:8091/other", saved.serverUrl));
+    CHECK(!sameSyncServerBase("https://notes.example.test:8091/offnote", saved.serverUrl));
+    CHECK(!sameSyncServerBase("http://evil.example.test:8091/offnote", saved.serverUrl));
+    CHECK(!sameSyncServerBase("http://notes.example.test:8091/offnote?next=/other", saved.serverUrl));
+
+    Store ownerStore;
+    CHECK(ownerStore.open(dbPath(), &err));
+    QJsonObject owner;
+    owner["server"] = saved.serverUrl;
+    owner["username"] = saved.username;
+    CHECK(ownerStore.setSyncOwner(QString::fromUtf8(QJsonDocument(owner).toJson(QJsonDocument::Compact))));
+    const bool savedOk = saveSyncCredential(saved, &err);
+    CHECK(savedOk);
+    if (!savedOk) return;
     CHECK(loadSyncToken() == "tok-abc-123");
+    const SyncCredential loaded = loadSyncCredential();
+    CHECK(loaded.token == saved.token && loaded.serverUrl == saved.serverUrl && loaded.username == saved.username);
+    SyncCredential resolved;
+    CHECK(resolveSyncCredential("http://notes.example.test:8091/offnote/", &resolved, &err));
+    CHECK(resolved.token == saved.token);
+    CHECK(!resolveSyncCredential("http://notes.example.test:8091/other", nullptr, &err));
     clearSyncToken();
     CHECK(loadSyncToken().isEmpty());
 }
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    // Every test runs against a scratch %APPDATA%, never the real QuickNote folder.
+    // Separate app data from the real profile while leaving APPDATA intact so
+    // Windows DPAPI can use the current user's normal key store.
     QTemporaryDir scratch;
-    qputenv("APPDATA", scratch.path().toLocal8Bit());
+    QStandardPaths::setTestModeEnabled(true);
+    qputenv("OFFNOTE_TEST_DATA_DIR", scratch.path().toLocal8Bit());
     testTags();
     testRouting();
     testShortcuts();

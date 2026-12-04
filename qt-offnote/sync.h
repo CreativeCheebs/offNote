@@ -6,6 +6,7 @@
 #include <QJsonValue>
 #include <QList>
 #include <QString>
+#include "secstore.h"
 
 #include "store.h"
 
@@ -37,12 +38,17 @@ SyncPushResult pushNotes(const QString &serverUrl, const QString &token, const Q
 SyncPullResult pullNotes(const QString &serverUrl, const QString &token, const QString &since, int limit);
 
 // Sign in with a password (kept only in this call) and mint a per-device
-// token, stored by the caller in the OS credential store.
+// token. The caller seals it with its server/account binding in the OS store.
 bool loginAndMintToken(const QString &serverUrl, const QString &username, const QString &password,
                        const QString &label, QString *tokenOut, QString *error);
-bool bindSyncAccount(const QString &serverUrl, const QString &token, QString *error);
+bool redeemPairingCode(const QString &serverUrl, const QString &code, const QString &label,
+                       QString *tokenOut, QString *usernameOut, QString *error);
+bool bindSyncAccount(const QString &serverUrl, const QString &token, const QString &expectedUsername, QString *error);
+bool revokeSyncDevice(const QString &serverUrl, const QString &token, QString *error);
+bool resolveSyncCredential(const QString &serverUrl, SyncCredential *credential, QString *error);
+bool sameSyncServerBase(const QString &left, const QString &right);
 // Short-lived pairing code for QR enrollment (needs a signed-in device token).
-bool requestPairingCode(const QString &serverUrl, const QString &token, QString *codeOut, QString *error);
+bool requestPairingCode(const QString &serverUrl, QString *codeOut, QString *error);
 
 struct SyncResult {
     bool skipped = false;  // another pass was already running

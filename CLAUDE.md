@@ -2,6 +2,15 @@
 
 Offnote captures notes on desktop and Android, writes each note to a durable local outbox, then routes by `#tag` to markdown or an AFFiNE sidecar. Read `README.md` and the affected module before editing.
 
+## Delegation
+
+The primary AI must plan each task and delegate routine execution to one or
+more smaller, lower-sized AI agents. For security, architecture, build
+foundations, and foundational boilerplate, the primary/larger AI should
+implement directly when appropriate or require substantive review of delegated
+work before integration. The primary AI coordinates the work and remains
+responsible for the result.
+
 ## Architecture
 
 - Qt 6 Widgets (`qt-offnote/`) is the only desktop client. Keep its `config.yaml` format and `quicknote.db` schema stable so existing user data keeps working; the Android app uses the same config shape.

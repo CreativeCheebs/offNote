@@ -50,3 +50,7 @@ Android/.claude/settings.local.json
 # Local web build outputs
 web/offnote-web
 web/offnote-web.exe
+web/release/
+
+# Machine-specific deployment endpoints, targets, and commands
+/PRIVATE-OPERATIONS.md

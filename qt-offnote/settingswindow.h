@@ -27,9 +27,11 @@ public:
 
     // `applied` runs after config.yaml is saved and returns a warning (empty if all is well),
     // e.g. when the new global hotkey could not be registered. `retryNow` kicks delivery.
-    SettingsWindow(const AppConfig &initial, std::function<QString()> applied, std::function<void()> retryNow);
+    SettingsWindow(const AppConfig &initial, std::function<QString()> applied, std::function<void()> retryNow,
+                   std::function<void()> syncNow);
     void showPage(Page page);
     void refreshOutbox();
+    void showSyncMessage(const QString &message, bool success);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -59,6 +61,7 @@ private:
     AppConfig draft;
     std::function<QString()> applied;
     std::function<void()> retryNow;
+    std::function<void()> syncNow;
     bool dirty = false;
     bool loading = false;
     bool testing = false;
@@ -113,6 +116,11 @@ private:
     QLineEdit *syncPassEdit = nullptr;
     QLabel *syncStatus = nullptr;
     QPushButton *syncButton = nullptr;
+    QPushButton *syncWebButton = nullptr;
+    QLineEdit *syncCodeEdit = nullptr;
+    QPushButton *syncCodeButton = nullptr;
+    QString lastSyncMessage;
+    bool lastSyncSucceeded = false;
     void refreshSyncPage();
     void renderQrPayload(const QString &payload, const QString &doneMessage);
 

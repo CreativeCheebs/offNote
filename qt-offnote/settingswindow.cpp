@@ -40,6 +40,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <windows.h>
 
 // All text in this window is plain ASCII on purpose: one glyph missing from the UI font makes
 // Windows load fallback fonts, which cost hundreds of MB of memory in an earlier experiment.
@@ -84,6 +85,29 @@ QPushButton *makeButton(const QString &text, const char *role = nullptr) {
     b->setCursor(Qt::PointingHandCursor);
     if (role) b->setProperty("role", role);
     return b;
+}
+
+bool finishSyncConnection(const QString &serverUrl, const QString &token, const QString &username, QString *error) {
+    if (!saveSyncCredential({token, serverUrl, username}, error)) {
+        QString ignored;
+        revokeSyncDevice(serverUrl, token, &ignored);
+        return false;
+    }
+    if (!bindSyncAccount(serverUrl, token, username, error)) {
+        clearSyncToken();
+        QString ignored;
+        revokeSyncDevice(serverUrl, token, &ignored);
+        return false;
+    }
+    return true;
+}
+
+QString computerName() {
+    wchar_t name[MAX_COMPUTERNAME_LENGTH + 1] = {};
+    DWORD length = MAX_COMPUTERNAME_LENGTH + 1;
+    if (GetComputerNameW(name, &length) && length > 0)
+        return QString::fromWCharArray(name, static_cast<int>(length));
+    return QStringLiteral("Windows PC");
 }
 
 const char kStyle[] =
@@ -169,8 +193,9 @@ protected:
     }
 };
 
-SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()> appliedCallback, std::function<void()> retry)
-    : draft(initial), applied(std::move(appliedCallback)), retryNow(std::move(retry)) {
+SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()> appliedCallback,
+                               std::function<void()> retry, std::function<void()> sync)
+    : draft(initial), applied(std::move(appliedCallback)), retryNow(std::move(retry)), syncNow(std::move(sync)) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle("Offnote Settings");
     resize(820, 600);
@@ -866,22 +891,57 @@ QWidget *SettingsWindow::buildGeneralPage() {
 // the OS credential store and never appears here, in config.yaml, or in QR.
 QWidget *SettingsWindow::buildSyncPage() {
     auto *page = new QWidget();
-    auto *root = new QVBoxLayout(page);
+    auto *pageLayout = new QVBoxLayout(page);
+    pageLayout->setContentsMargins(0, 0, 0, 0);
+    auto *scroll = new QScrollArea(page);
+    scroll->setWidgetResizable(true);
+    auto *content = new QWidget(scroll);
+    auto *root = new QVBoxLayout(content);
     root->setContentsMargins(24, 20, 24, 16);
     root->setSpacing(14);
-    root->addWidget(heading("Sync", "Keep this PC's notes in step with your phones through the web hub. "
-                                    "Text notes push up after saving; new notes from your phones arrive on the next sweep."));
+    root->addWidget(heading("Sync", "Connect this PC to your Offnote web account. Eligible unsynced notes already "
+                                    "in this PC's outbox and future notes will join that account; notes from the account "
+                                    "will appear on this PC."));
 
     auto *form = new QFormLayout();
     syncUrlEdit = new QLineEdit(draft.serverUrl);
     syncUrlEdit->setAccessibleName("Sync server URL");
-    syncUrlEdit->setPlaceholderText("http://192.168.0.8:8091");
+    syncUrlEdit->setPlaceholderText("https://notes.example.org");
     form->addRow("Server URL", syncUrlEdit);
     connect(syncUrlEdit, &QLineEdit::textChanged, this, [this](const QString &text) {
         draft.serverUrl = text.trimmed();
         markDirty();
     });
     root->addLayout(form);
+
+    syncWebButton = makeButton("Open web account to register or sign in");
+    syncWebButton->setAccessibleName("Open web account to register or sign in");
+    root->addWidget(syncWebButton);
+    auto *webSteps = new QLabel("In the web account, choose Connect desktop and copy the one-time code here. "
+                                "Or sign in below with your account name and password.");
+    webSteps->setWordWrap(true);
+    webSteps->setProperty("tone", "muted");
+    root->addWidget(webSteps);
+    connect(syncWebButton, &QPushButton::clicked, this, [this] {
+        const QUrl url(syncUrlEdit->text().trimmed());
+        if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty() ||
+            !url.userInfo().isEmpty() || !url.query().isEmpty() || !url.fragment().isEmpty()) {
+            setTone(syncStatus, "error", "Enter and save a valid web server URL first.");
+            return;
+        }
+        if (!QDesktopServices::openUrl(url))
+            setTone(syncStatus, "error", "The web account page could not be opened.");
+    });
+
+    auto *codeRow = new QHBoxLayout();
+    syncCodeEdit = new QLineEdit();
+    syncCodeEdit->setAccessibleName("One-time web connection code");
+    syncCodeEdit->setPlaceholderText("One-time code from web Settings");
+    codeRow->addWidget(syncCodeEdit, 1);
+    syncCodeButton = makeButton("Connect with code", "primary");
+    syncCodeButton->setAccessibleName("Connect with one-time code");
+    codeRow->addWidget(syncCodeButton);
+    root->addLayout(codeRow);
 
     syncUserEdit = new QLineEdit();
     syncUserEdit->setAccessibleName("Sync username");
@@ -905,13 +965,76 @@ QWidget *SettingsWindow::buildSyncPage() {
     row->addStretch(1);
     root->addLayout(row);
     root->addStretch(1);
+    scroll->setWidget(content);
+    pageLayout->addWidget(scroll);
+
+    connect(syncCodeButton, &QPushButton::clicked, this, [this] {
+        const QString serverUrl = syncUrlEdit->text().trimmed();
+        const QString code = syncCodeEdit->text().trimmed();
+        if (serverUrl.isEmpty() || code.isEmpty()) {
+            setTone(syncStatus, "error", "Enter the web server URL and one-time code first.");
+            return;
+        }
+        if (dirty) {
+            setTone(syncStatus, "error", "Save the web server URL before connecting.");
+            return;
+        }
+        syncCodeButton->setEnabled(false);
+        syncButton->setEnabled(false);
+        setTone(syncStatus, "muted", "Connecting this PC…");
+        QPointer<SettingsWindow> guard(this);
+        QThreadPool::globalInstance()->start([guard, serverUrl, code] {
+            QString token, username, error;
+            bool ok = redeemPairingCode(serverUrl, code, QStringLiteral("windows"), &token, &username, &error);
+            if (ok) ok = finishSyncConnection(serverUrl, token, username, &error);
+            QMetaObject::invokeMethod(qApp, [guard, ok, error] {
+                if (!guard) return;
+                guard->syncCodeButton->setEnabled(true);
+                guard->syncButton->setEnabled(true);
+                guard->syncCodeEdit->clear();
+                if (ok) {
+                    guard->lastSyncMessage = QStringLiteral("Connected. Sync is starting.");
+                    guard->lastSyncSucceeded = true;
+                    guard->refreshSyncPage();
+                    if (guard->syncNow) guard->syncNow();
+                } else {
+                    guard->showSyncMessage(error, false);
+                }
+            }, Qt::QueuedConnection);
+        });
+    });
 
     connect(syncButton, &QPushButton::clicked, this, [this] {
-        if (!loadSyncToken().isEmpty()) {
-            clearSyncToken();
-            syncPassEdit->clear();
-            refreshSyncPage();
-            setTone(syncStatus, "muted", "Signed out on this PC. Notes already synced stay on the server.");
+        const SyncCredential stored = loadSyncCredential();
+        if (!stored.token.isEmpty()) {
+            syncButton->setEnabled(false);
+            syncCodeButton->setEnabled(false);
+            setTone(syncStatus, "muted", "Disconnecting this PC…");
+            QPointer<SettingsWindow> guard(this);
+            const QString currentServer = syncUrlEdit->text().trimmed();
+            QThreadPool::globalInstance()->start([guard, stored, currentServer] {
+                SyncCredential bound = stored;
+                QString ignored, revokeError;
+                bool revoked = false;
+                if (bound.serverUrl.isEmpty()) {
+                    if (resolveSyncCredential(currentServer, &bound, &ignored))
+                        revoked = revokeSyncDevice(bound.serverUrl, bound.token, &revokeError);
+                } else {
+                    revoked = revokeSyncDevice(bound.serverUrl, bound.token, &revokeError);
+                }
+                clearSyncToken();
+                QMetaObject::invokeMethod(qApp, [guard, revoked] {
+                    if (!guard) return;
+                    guard->syncButton->setEnabled(true);
+                    guard->syncCodeButton->setEnabled(true);
+                    guard->syncPassEdit->clear();
+                    guard->lastSyncMessage = revoked
+                        ? QStringLiteral("Disconnected on this PC. Notes already synced stay on the server.")
+                        : QStringLiteral("Disconnected on this PC. The server could not confirm token revocation; remove this device in web Settings if needed.");
+                    guard->lastSyncSucceeded = revoked;
+                    guard->refreshSyncPage();
+                }, Qt::QueuedConnection);
+            });
             return;
         }
         const QString serverUrl = syncUrlEdit->text().trimmed();
@@ -926,28 +1049,25 @@ QWidget *SettingsWindow::buildSyncPage() {
             return;
         }
         syncButton->setEnabled(false);
+        syncCodeButton->setEnabled(false);
         setTone(syncStatus, "muted", "Signing in\u2026");
         QPointer<SettingsWindow> guard(this);
         QThreadPool::globalInstance()->start([guard, serverUrl, username, password] {
             QString token, error;
             bool ok = loginAndMintToken(serverUrl, username, password, QStringLiteral("windows"), &token, &error);
-            if (ok) ok = bindSyncAccount(serverUrl, token, &error);
-            if (ok) {
-                QString saveError;
-                if (!saveSyncToken(token, &saveError)) {
-                    ok = false;
-                    error = saveError;
-                }
-            }
+            if (ok) ok = finishSyncConnection(serverUrl, token, username, &error);
             QMetaObject::invokeMethod(qApp, [guard, ok, error] {
                 if (!guard) return;
                 guard->syncButton->setEnabled(true);
+                guard->syncCodeButton->setEnabled(true);
                 guard->syncPassEdit->clear();
                 if (ok) {
+                    guard->lastSyncMessage = QStringLiteral("Connected. Sync is starting.");
+                    guard->lastSyncSucceeded = true;
                     guard->refreshSyncPage();
-                    setTone(guard->syncStatus, "ok", "Signed in. This PC will sync on the next sweep.");
+                    if (guard->syncNow) guard->syncNow();
                 } else {
-                    setTone(guard->syncStatus, "error", error);
+                    guard->showSyncMessage(error, false);
                 }
             }, Qt::QueuedConnection);
         });
@@ -957,18 +1077,39 @@ QWidget *SettingsWindow::buildSyncPage() {
 
 void SettingsWindow::refreshSyncPage() {
     if (!syncStatus) return;
-    const QString token = loadSyncToken();
+    const SyncCredential credential = loadSyncCredential();
     syncUserEdit->setText(QString());
     syncPassEdit->clear();
-    if (token.isEmpty()) {
+    if (credential.token.isEmpty()) {
         syncButton->setText("Sign in and sync");
         syncButton->setAccessibleName("Sign in to sync");
-        setTone(syncStatus, "muted", "Not signed in. Notes stay on this PC only.");
+        syncCodeEdit->setEnabled(true);
+        syncCodeButton->setEnabled(true);
+        syncWebButton->setEnabled(true);
+        if (!lastSyncMessage.isEmpty()) setTone(syncStatus, lastSyncSucceeded ? "ok" : "error", lastSyncMessage);
+        else setTone(syncStatus, "muted", "Not connected. Notes stay on this PC until you connect.");
     } else {
-        syncButton->setText("Sign out");
-        syncButton->setAccessibleName("Sign out of sync");
-        setTone(syncStatus, "ok", "Signed in. Text notes sync both ways.");
+        syncButton->setText("Disconnect this PC");
+        syncButton->setAccessibleName("Disconnect this PC from web sync");
+        syncCodeEdit->setEnabled(false);
+        syncCodeButton->setEnabled(false);
+        syncWebButton->setEnabled(true);
+        SyncCredential resolved;
+        QString problem;
+        if (!resolveSyncCredential(draft.serverUrl, &resolved, &problem)) {
+            setTone(syncStatus, "error", problem);
+        } else if (!lastSyncMessage.isEmpty()) {
+            setTone(syncStatus, lastSyncSucceeded ? "ok" : "error", lastSyncMessage);
+        } else {
+            setTone(syncStatus, "ok", "Connected to " + resolved.username + ". Text notes sync both ways.");
+        }
     }
+}
+
+void SettingsWindow::showSyncMessage(const QString &message, bool success) {
+    lastSyncMessage = message;
+    lastSyncSucceeded = success;
+    if (syncStatus) setTone(syncStatus, success ? "ok" : "error", message);
 }
 
 // ---------------------------------------------------------------- Phone login
@@ -1076,12 +1217,16 @@ void SettingsWindow::showQrCode() {
         setTone(qrStatus, "error", "Fix the settings first (" + errors.first() + "), then show the code.");
         return;
     }
-    const QString token = loadSyncToken();
-    if (token.isEmpty() || draft.serverUrl.trimmed().isEmpty()) {
+    SyncCredential credential;
+    QString bindingError;
+    const bool linked = !draft.serverUrl.trimmed().isEmpty() &&
+                        resolveSyncCredential(draft.serverUrl.trimmed(), &credential, &bindingError);
+    if (!linked) {
         // Not signed in: plain config handoff, no sync pairing.
         renderQrPayload(qrlogin::buildPayload(draft),
                         "On your phone: Offnote Settings, Scan QR, then Save. Folder paths of this PC are "
-                        "left out. The code hides itself in 60 seconds.");
+                        "left out. Sync is not included; connect this PC to the same account first. The code hides "
+                        "itself in 60 seconds.");
         return;
     }
     // Signed in: mint a single-use pairing code so the phone gets its own
@@ -1092,9 +1237,9 @@ void SettingsWindow::showQrCode() {
     setTone(qrStatus, "muted", "Making a one-time pairing code\u2026");
     QPointer<SettingsWindow> guard(this);
     const QString serverUrl = draft.serverUrl.trimmed();
-    QThreadPool::globalInstance()->start([guard, serverUrl, token] {
+    QThreadPool::globalInstance()->start([guard, serverUrl] {
         QString code, error;
-        const bool ok = requestPairingCode(serverUrl, token, &code, &error);
+        const bool ok = requestPairingCode(serverUrl, &code, &error);
         QMetaObject::invokeMethod(qApp, [guard, ok, code, error, serverUrl] {
             if (!guard) return;
             guard->qrBusy = false;
