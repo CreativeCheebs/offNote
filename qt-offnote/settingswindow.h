@@ -1,6 +1,9 @@
 #pragma once
 #include "config.h"
 
+#include <QDateTime>
+#include <QSet>
+#include <QStringList>
 #include <QWidget>
 #include <functional>
 
@@ -18,7 +21,7 @@ class QVBoxLayout;
 class QFormLayout;
 class ShortcutEdit;
 
-// The Settings window: connections, tag routing, shortcuts, general options, phone login,
+// The Settings window: connections, tag routing, shortcuts, general options, sync, phone sign-in,
 // the outbox and About.
 // Edits go into a working copy and are only written to config.yaml on Save.
 class SettingsWindow : public QWidget {
@@ -32,6 +35,9 @@ public:
     void showPage(Page page);
     void refreshOutbox();
     void showSyncMessage(const QString &message, bool success);
+    // After each sync pass: `adopted` means config.yaml now holds newer shared settings
+    // from the account (`conflict`: because a save here lost to another device).
+    void accountSettingsSynced(bool adopted, bool conflict);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -48,6 +54,8 @@ private:
     QWidget *buildAboutPage();
     void showQrCode();
     void hideQrCode(const QString &why = QString());
+    void tickQrCountdown();
+    void refreshPhonePage();
 
     void markDirty();
     void save();
@@ -59,6 +67,16 @@ private:
     void runConnectionTest();
 
     AppConfig draft;
+    // Account settings revision the draft started from, and its shared sections as
+    // last saved; a save that changes them is sent to the account with that base.
+    QString draftRevision;
+    QByteArray loadedShared;
+    bool staleDraft = false;
+    // Folder destinations approved for notes from other devices (sync_state), and the
+    // folder keys of the last saved or adopted config, for the "new folder" notice.
+    QStringList approvedFolderKeys;
+    QSet<QString> savedFolders;
+    void rememberSavedFolders();  // the account's settings were adopted while this draft had unsaved edits
     std::function<QString()> applied;
     std::function<void()> retryNow;
     std::function<void()> syncNow;
@@ -88,6 +106,7 @@ private:
     QLineEdit *connectorEdit = nullptr;
     QLabel *connError = nullptr;
     QLabel *urlWarning = nullptr;
+    QLabel *folderNotice = nullptr;
     QLabel *testResult = nullptr;
     QPushButton *testButton = nullptr;
 
@@ -102,11 +121,14 @@ private:
     ShortcutEdit *saveEdit = nullptr;
     QLabel *shortcutError = nullptr;
 
-    // Phone login page
+    // Phone page: a sign-in QR (server address + one-time code) while signed in
+    QWidget *qrSignedIn = nullptr;
+    QWidget *qrSignedOut = nullptr;
     QLabel *qrImage = nullptr;
     QLabel *qrStatus = nullptr;
     QPushButton *qrShow = nullptr;
-    QTimer *qrHideTimer = nullptr;
+    QTimer *qrHideTimer = nullptr;  // 1 s countdown tick
+    QDateTime qrExpires;
     bool qrBusy = false;
 
     // Sync page (server URL is a saved setting; the token lives sealed in
@@ -115,14 +137,17 @@ private:
     QLineEdit *syncUserEdit = nullptr;
     QLineEdit *syncPassEdit = nullptr;
     QLabel *syncStatus = nullptr;
+    QWidget *syncSignedOut = nullptr;
+    QWidget *syncSignedIn = nullptr;
+    QLabel *syncAccountLabel = nullptr;
     QPushButton *syncButton = nullptr;
-    QPushButton *syncWebButton = nullptr;
-    QLineEdit *syncCodeEdit = nullptr;
-    QPushButton *syncCodeButton = nullptr;
+    QPushButton *syncRegisterButton = nullptr;
+    QPushButton *syncSignOutButton = nullptr;
+    QCheckBox *downloadAudioCheck = nullptr;
     QString lastSyncMessage;
     bool lastSyncSucceeded = false;
     void refreshSyncPage();
-    void renderQrPayload(const QString &payload, const QString &doneMessage);
+    void renderQrPayload(const QString &payload);
 
     // Outbox page
     QTableWidget *outboxTable = nullptr;

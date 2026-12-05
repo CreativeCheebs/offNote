@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 # The single source of the desktop version: app, About page, app.rc and installer.nsi.
-project(OffnoteQt VERSION 0.2.0 LANGUAGES CXX RC)
+project(OffnoteQt VERSION 0.3.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTORCC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
@@ -9,7 +9,7 @@ configure_file(version.h.in "${CMAKE_CURRENT_BINARY_DIR}/version.h" @ONLY)
 configure_file(version.nsh.in "${CMAKE_CURRENT_BINARY_DIR}/version.nsh" @ONLY)
 
 # Config, routing, SQLite outbox and delivery: no widgets, shared by the app and the tests.
-# qrlogin (payload) and qr/qrcodegen (QR matrix) carry the phone-login code.
+# qrlogin (sign-in link) and qr/qrcodegen (QR matrix) carry the phone sign-in code.
 add_library(offnote_core STATIC
     config.cpp router.cpp shortcut.cpp store.cpp delivery.cpp draft.cpp qrlogin.cpp qr/qrcodegen.cpp sync.cpp secstore.cpp)
 target_link_libraries(offnote_core PUBLIC Qt6::Core yaml-cpp::yaml-cpp sqlite3 winhttp crypt32)

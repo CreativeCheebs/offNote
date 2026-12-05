@@ -22,6 +22,14 @@ QString formatNote(const QString &text, const QDateTime &when);
 bool writeMarkdown(const QString &dir, const QString &text, const QDateTime &now, QString *error);
 bool writeLogseq(const QString &dir, const QString &text, const QDateTime &now, QString *error);
 
+struct NoteRow;
+// The text filed for a pulled voice or drawing note: the transcript plus where the
+// recording is ("(audio: offnote-....m4a)" when copied next to it, otherwise
+// "(audio on server)" / "(audio not uploaded yet)"). Text notes come back unchanged.
+QString pulledNoteText(const NoteRow &row, const QString &copiedName);
+// offnote-<yyyy-MM-dd-HHmmss>.<ext> in local time, as the Android client names copied attachments.
+QString attachmentCopyName(const QString &createdAtIso, const QString &sourcePath);
+
 struct RetryResult {
     bool skipped = false;  // another pass was already running
     int delivered = 0;     // notes fully delivered in this pass
@@ -33,7 +41,10 @@ struct RetryResult {
 // Attempts delivery of every pending note. Each row's `targets` shrinks to what is still
 // undelivered, so a retry never re-sends to a destination that already succeeded. A row
 // with no targets (queued before routing existed) is routed from the current config
-// instead of being dropped. Call from a worker thread; overlapping calls are skipped.
+// instead of being dropped. Notes pulled from the account are only ever filed to
+// approved Markdown / Obsidian / Logseq folders, never to AFFiNE; a downloaded voice
+// recording is copied next to the daily file. Call from a worker thread; overlapping
+// calls are skipped.
 RetryResult retryPending();
 
 // Runs retryPending() on a worker thread. kick() and onFinished are used on the UI thread.

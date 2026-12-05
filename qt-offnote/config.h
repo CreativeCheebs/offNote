@@ -31,6 +31,9 @@ struct AppConfig {
     // Sync hub (e.g. http://192.168.0.8:8091). The per-device token lives in
     // the OS credential store, never here; config.yaml stays shareable.
     QString serverUrl;
+    // sync.download_audio (device-local, default off): fetch voice recordings of
+    // synced notes into %APPDATA%\QuickNote\attachments.
+    bool downloadAudio = false;
     // Optional top-level `version` (missing means 1). -1 when it is not a number.
     int versionMajor = 1;
     QString versionText;
@@ -63,6 +66,23 @@ bool loadConfig(AppConfig &out, QString *error);
 // Atomic write (temp file + rename). After each successful write the previous file is kept
 // as config.yaml.bak-qt. Refuses (returns false) when configSaveBlocker() is not empty.
 bool saveConfig(const AppConfig &config, QString *error);
+
+// Account settings (docs/ACCOUNT-SYNC-V2.md section 1). Only `connections`, `routing`
+// and `transcription` are shared through the account; every other key stays on this PC.
+// The shared sections of `config` as YAML text (what PUT /api/account/config sends).
+QByteArray sharedSectionsYaml(const AppConfig &config);
+// `local` with its shared sections replaced by those in `serverYaml` (a mapping whose
+// keys are a subset of the shared ones; a missing one is removed). Device-local keys
+// are kept untouched. False (with a reason) when serverYaml is not such a mapping.
+// True when this PC has nothing to share: no connections, no routing and no
+// transcription. Such a PC never seeds an empty account (it would wipe the next device).
+bool sharedSectionsEmpty(const AppConfig &config);
+bool adoptSharedSections(const AppConfig &local, const QByteArray &serverYaml, AppConfig *out, QString *error);
+
+// %APPDATA%\QuickNote\attachments, where downloaded voice recordings are kept.
+QString attachmentsDir();
+// <sha256>.<ext from mime>; empty when sha256 is not 64 hex characters.
+QString attachmentFileName(const QString &sha256, const QString &mime);
 
 // Empty string when valid, otherwise a short reason.
 QString validateConnection(const Connection &c);

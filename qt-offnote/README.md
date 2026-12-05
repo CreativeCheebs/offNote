@@ -27,7 +27,7 @@ pushed the process from about 50 MB to about 390 MB in an earlier experiment.
 
 ## Tray menu
 
-New note, Outbox (shows how many notes are waiting), Settings..., Retry pending now (when a delivery has failed),
+New note, Delivery log (shows how many notes are waiting), Settings..., Retry pending now (when a delivery has failed),
 Reload config, Quit. The tooltip also shows the number of waiting notes.
 
 ## Routing and delivery
@@ -54,34 +54,41 @@ Ported from the Tauri client (`src-tauri/src/lib.rs` in git history, commit 84e8
 
 ## Settings window
 
-Tray, Settings...:
+Tray, Settings... (or "Sign in to your account..." for the Sync page):
 
-- **Connections**: add, rename, remove; per-type fields (folder with Browse, or
-  sidecar URL, masked token and connector name); live validation; "Send test note"
-  delivers a test line straight to that connection without queueing it.
+- **Destinations** (connections in `config.yaml`): add, rename, remove; per-type fields
+  (folder with Browse, or AFFiNE bridge address, masked access key and workspace name);
+  live validation; "Send test note" delivers a test line straight to that destination
+  without queueing it. A folder that arrived with the account's settings shows "New
+  folder from your account. Save settings to allow Offnote to write here." until
+  Settings is saved on this PC.
 - **Routing**: default connection, tag rules, and a "Try it" box that shows where a
   sample note would go.
 - **Shortcuts**: click a box and press the keys. The open shortcut is re-registered
   on Save and the previous one is kept if another program already owns the new one.
 - **General**: start with Windows (a per-user `Run` entry named `OffnoteQt`), data
   folder paths.
-- **Sync**: enter the web server URL, username, and password, then sign in. The
-  desktop device is named after your Windows computer in the web account. Connecting
-  shares eligible unsynced notes already in this PC's outbox and future notes
-  with that account; notes from the account arrive here. Sync runs after a
-  connection, after each save, at startup and every 30 seconds. The per-device
-  token and its server/account binding are sealed with Windows DPAPI; passwords
-  are never stored. Existing token files are migrated only
-  when the local database's saved account binding matches the server URL.
-- **Phone login**: a QR code holding these settings (`OFFNOTE1:` + base64 of
-  `config.yaml`). Scan it from the Android app's Settings to copy the settings
-  over. Anyone who scans it gets your connections, including sidecar tokens. The code
-  is drawn only after "Show QR code" and hides itself after 60 seconds, on leaving the
-  page, or on any edit. Absolute folder paths of markdown, Obsidian and Logseq
-  connections are left out (the phone writes to its own `notes` folder); keys this
-  client does not know, such as Android's `transcription:` block, are included.
-- **Outbox**: recent notes with Delivered / Queued / Retrying status and the last
-  error as a tooltip; Retry pending now.
+- **Sync**: server address, username and password, then **Sign in** ("Create
+  account on the website" opens the server's `/register` page in the browser). Web, desktop and phone
+  all use the same account. Signed in, the page shows the account name and **Sign out
+  of this PC**. The desktop device is named after your Windows computer in the web
+  account. Signing in shares eligible unsynced notes already in this PC's outbox and
+  future notes with that account; notes from the account arrive here. Sync runs after
+  sign-in, after each save, at startup and every 30 seconds. The per-device token and
+  its server/account binding are sealed with Windows DPAPI; passwords are never stored.
+  Existing token files are migrated only when the local database's saved account
+  binding matches the server URL. **Download audio recordings** (off by default) is
+  described under "Notes from other devices".
+- **Sign in a phone**: signed in, **Show sign-in QR** asks the server for a single-use pairing
+  code (`POST /api/pair`) and draws `offnote://signin?server=<percent-encoded server
+  address>&code=<code>`. The code works once and for 10 minutes; the QR counts down,
+  then hides itself, and also hides on leaving the page or closing the window. Scanning
+  it signs in the phone only; the phone then receives the account settings by sync.
+  Signed out, the page asks you to sign in first and links to the Sync page. The
+  desktop no longer makes the old `OFFNOTE1`/`OFFNOTE2` full-settings QRs.
+- **Delivery log**: recent notes with Delivered / Queued / Retrying status and the last
+  error as a tooltip; Retry pending now. Voice notes show their transcript and
+  "Audio on server", "Audio downloaded" or "Audio not uploaded yet".
 - **About**: version, license, privacy note and the open decisions from `DECISIONS.md`.
 
 Sidecar URLs must be http:// or https://; tokens must be visible ASCII (no spaces or line breaks). Delivery never follows an https-to-http redirect and error messages carry only the HTTP status, never the response body. Plain http sends the token unencrypted, so use https or a private network such as Tailscale. Settings shows a non-blocking warning for an http:// URL whose host is not loopback, a private (RFC 1918) address or a tailnet (100.64.0.0/10, `*.ts.net`).
@@ -93,6 +100,52 @@ written back unchanged, with quoted values kept quoted; comments are not preserv
 starts with `version: 1` (a missing version means 1). A config with a higher major version,
 or one that is not a number, still loads, but Settings refuses to save over it.
 
+## Account settings
+
+When signed in, `connections`, `routing` and `transcription` (including the AFFiNE
+sidecar token and the transcription API key) are the account's settings, shared by web,
+desktop and phone (`docs/ACCOUNT-SYNC-V2.md`, section 1). Everything else in
+`config.yaml` (`shortcuts`, `sync`, `version` and any other key) stays on this PC.
+
+- Right after sign-in Offnote reads the account's settings. An account without settings
+  gets this PC's (unless this PC has no connections, routing or transcription, so an
+  empty PC never wipes the account for the next device); otherwise the account's replace this PC's shared sections.
+- Each sync pass asks whether they changed (`GET /api/account/config?known=N`) and uses
+  the new ones.
+- Saving a change to those sections sends it with the revision the window started from.
+  If another device saved in between, this PC takes the account's version and says
+  "Settings were changed on another device, so this device now uses those."
+- Taking the account's settings goes through the normal save, so the previous file is
+  kept as `config.yaml.bak-qt` and unknown keys are kept.
+- The last known revision, a pending save and the time this PC was linked live in the
+  `sync_state` table of `quicknote.db`. An older server without the endpoint is skipped
+  quietly.
+
+## Notes from other devices
+
+Pulled notes made before this PC was linked to the account are kept as delivered, as
+before. Notes made after it are routed with this PC's routing: Markdown, Obsidian and
+Logseq destinations get them through the normal delivery queue, and AFFiNE destinations
+are skipped (the device that captured a note delivers it to AFFiNE).
+
+Notes from other devices are written only into folders this PC's user approved: the
+folder destinations present when Settings is saved on this PC, plus those this PC had
+before it first took the account's settings (kept as `approved_folders` in
+`sync_state`). A folder that arrives with the account's settings is not written to until
+Settings is saved here. A folder path with a `..` segment is never written to this way.
+Signing out of this PC deletes `%APPDATA%\QuickNote\attachments`. When the server
+answers 429 (busy), the pass stops quietly and the next one carries on.
+
+Voice and drawing notes arrive with their transcript and attachment details. With
+**Download audio recordings** on (`sync.download_audio: true`, this PC only), available
+recordings are downloaded (`GET /api/attachments/<sha256>`) into
+`%APPDATA%\QuickNote\attachments\<sha256>.<ext>` and checked against their SHA-256;
+files already there are not downloaded again. When such a note is filed to a folder
+connection, the recording is copied next to the daily file as
+`offnote-<yyyy-MM-dd-HHmmss>.<ext>` (the name the Android app uses) and the line reads
+`transcript (audio: offnote-....m4a)`; without a download it reads
+`transcript (audio on server)`.
+
 If `config.yaml` cannot be parsed, Settings refuses to open (saving would replace the
 file), notes are still saved, and the capture window says so.
 
@@ -101,7 +154,8 @@ file), notes are still saved, and the capture window says so.
 `quicknote.db` records its schema version in `PRAGMA user_version`. A database from before
 versioning (version 0 with a `notes` table) is stamped as version 1 without other changes.
 Future schema steps copy the database to `quicknote.db.bak-v<N>` first and run each step in
-its own transaction. A database from a newer Offnote is opened read-only: the outbox shows
+its own transaction. Version 2 added the sync columns and `sync_state`; version 3 added
+`kind` (existing rows become `text`) and the attachment columns. A database from a newer Offnote is opened read-only: the outbox shows
 it, but notes are neither saved nor delivered until Offnote is updated.
 
 Launching Offnote opens Settings; launching it again brings Settings forward in the existing instance.
@@ -109,12 +163,14 @@ Launching Offnote opens Settings; launching it again brings Settings forward in 
 ## Build and test
 
 Install MSYS2 packages `mingw-w64-x86_64-qt6-base` and `mingw-w64-x86_64-yaml-cpp`
-(sqlite3 is already needed), then run `build.bat`. `launch-qt.bat` rebuilds
+(0.7 or newer; built and tested with 0.9.0-1) (sqlite3 is already needed), then run `build.bat`. `launch-qt.bat` rebuilds
 incrementally before starting; quit the running copy first or the link step fails.
 
 `OffnoteQtTests.exe` (built next to the app) checks tag extraction, routing, shortcut
 parsing, config round-trips (unknown keys, version, backup), the http warning, the
-database version runner, draft storage, the QR payload, the markdown and Logseq file
+database version runner, draft storage, the sign-in QR link, account settings (shared
+sections, device keys kept, seeding, 409 adoption against a fake server), pulled-note
+routing and audio filing, the markdown and Logseq file
 formats against the shared golden vectors in `../spec/vectors/format.json` (missing
 vectors fail the run), and retry behaviour. Run `ctest --test-dir build` after `build.bat`. It runs against a scratch `%APPDATA%`, never the real one. To also check
 the AFFiNE request, run `python tests/sidecar_stub.py 8799 out.json` and set

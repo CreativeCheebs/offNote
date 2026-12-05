@@ -33,6 +33,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTableWidget>
@@ -202,6 +203,16 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     setMinimumSize(700, 500);
     setStyleSheet(kStyle);
     autostartWanted = autostartEnabled();
+    loadedShared = sharedSectionsYaml(draft);
+    rememberSavedFolders();
+    {
+        Store store;
+        QString ignored;
+        if (store.open(dbPath(), &ignored)) {
+            draftRevision = store.syncState(kConfigRevision);
+            approvedFolderKeys = approvedFolders(store);
+        }
+    }
 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -214,7 +225,7 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     nav->setFixedWidth(170);
     nav->setAccessibleName("Settings sections");
     nav->setFocusPolicy(Qt::TabFocus);
-    for (const char *name : {"Connections", "Routing", "Shortcuts", "General", "Sync", "Phone login", "Outbox", "About"}) nav->addItem(name);
+    for (const char *name : {"Destinations", "Routing", "Shortcuts", "General", "Sync", "Sign in a phone", "Delivery log", "About"}) nav->addItem(name);
     body->addWidget(nav);
 
     stack = new QStackedWidget();
@@ -257,9 +268,11 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
         hideQrCode();  // never left on screen behind another page
         if (row == Outbox) { outboxLimit = 20; refreshOutbox(); }
         if (row == Sync) {
+            const QSignalBlocker block(syncUrlEdit);  // showing the page is not an edit
             syncUrlEdit->setText(draft.serverUrl);
             refreshSyncPage();
         }
+        if (row == PhoneLogin) refreshPhonePage();
     });
     connect(saveButton, &QPushButton::clicked, this, [this] { save(); });
     connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
@@ -295,7 +308,6 @@ void SettingsWindow::markDirty() {
     saveButton->setEnabled(true);
     setWindowTitle("Offnote Settings (unsaved changes)");
     setTone(statusLabel, "muted", "");
-    if (qrHideTimer && qrHideTimer->isActive()) hideQrCode("Settings changed, so the code was hidden. Save, then show it again.");
 }
 
 void SettingsWindow::closeEvent(QCloseEvent *event) {
@@ -330,6 +342,29 @@ void SettingsWindow::save() {
         errorLabel->show();
         return;
     }
+    // Shared sections changed while signed in: the next sync pass sends them to the
+    // account, based on the revision this draft started from (a newer one there wins).
+    const QByteArray shared = sharedSectionsYaml(draft);
+    // A stale draft is always sent, so the account answers 409 instead of being overwritten.
+    if ((shared != loadedShared || staleDraft) && !loadSyncToken().isEmpty()) {
+        Store store;
+        QString ignored;
+        if (store.open(dbPath(), &ignored))
+            store.setSyncState(kConfigPushBase, draftRevision.isEmpty() ? QStringLiteral("0") : draftRevision);
+    }
+    loadedShared = shared;
+    staleDraft = false;
+    {
+        // Saving here approves this PC's folder destinations for notes from other devices.
+        Store store;
+        QString ignored;
+        if (store.open(dbPath(), &ignored)) {
+            approveFolders(store, draft);
+            approvedFolderKeys = approvedFolders(store);
+        }
+        rememberSavedFolders();
+        refreshConnectionState();
+    }
     if (autostartWanted != autostartEnabled()) setAutostart(autostartWanted);
     dirty = false;
     saveButton->setEnabled(false);
@@ -339,6 +374,57 @@ void SettingsWindow::save() {
     else setTone(statusLabel, "error", "Saved. " + warning);
 }
 
+void SettingsWindow::rememberSavedFolders() {
+    savedFolders.clear();
+    for (const Connection &c : draft.connections) {
+        const QString key = folderKey(c.path);
+        if (c.type != "affine" && !key.isEmpty()) savedFolders.insert(key);
+    }
+}
+
+void SettingsWindow::accountSettingsSynced(bool adopted, bool conflict) {
+    Store store;
+    QString ignored;
+    const QString revision = store.open(dbPath(), &ignored) ? store.syncState(kConfigRevision) : draftRevision;
+    if (!adopted) {
+        // config.yaml still holds what this draft started from (plus any unsaved edits),
+        // unless an earlier pass replaced it under a dirty draft.
+        if (!staleDraft) draftRevision = revision;
+        return;
+    }
+    if (dirty) {
+        staleDraft = true;  // saving it must be checked against the account
+    } else {
+        AppConfig fresh;
+        if (loadConfig(fresh, &ignored)) {
+            draft = fresh;
+            draftRevision = revision;
+            staleDraft = false;
+            approvedFolderKeys = approvedFolders(store);
+            rememberSavedFolders();
+            loadedShared = sharedSectionsYaml(draft);
+            loading = true;
+            connList->clear();
+            for (const Connection &c : draft.connections) connList->addItem(c.name);
+            loading = false;
+            connList->setCurrentRow(draft.connections.isEmpty() ? -1 : 0);
+            loadConnectionForm();
+            rebuildRouting();
+            refreshConnectionState();
+            toggleEdit->setText(draft.toggleNote);
+            saveEdit->setText(draft.saveNote);
+            const QSignalBlocker blockUrl(syncUrlEdit);
+            syncUrlEdit->setText(draft.serverUrl);
+            const QSignalBlocker blockAudio(downloadAudioCheck);
+            downloadAudioCheck->setChecked(draft.downloadAudio);
+        }
+    }
+    // A dirty draft keeps its older revision, so saving it is checked against the account.
+    setTone(statusLabel, conflict ? "warn" : "ok",
+            conflict ? QString::fromLatin1(kSettingsConflictMessage)
+                     : QStringLiteral("Settings were updated from your account."));
+}
+
 // ---------------------------------------------------------------- Connections
 
 QWidget *SettingsWindow::buildConnectionsPage() {
@@ -346,7 +432,7 @@ QWidget *SettingsWindow::buildConnectionsPage() {
     auto *root = new QVBoxLayout(page);
     root->setContentsMargins(24, 20, 24, 16);
     root->setSpacing(14);
-    root->addWidget(heading("Connections", "Where your notes are delivered. Each note is saved locally first, then sent to its connection."));
+    root->addWidget(heading("Destinations", "Where your notes are delivered. Each note is saved locally first, then sent to its destination."));
 
     auto *columns = new QHBoxLayout();
     columns->setSpacing(18);
@@ -384,7 +470,7 @@ QWidget *SettingsWindow::buildConnectionsPage() {
     typeCombo->addItem("Markdown folder", "markdown");
     typeCombo->addItem("Obsidian vault", "obsidian");
     typeCombo->addItem("Logseq graph", "logseq");
-    typeCombo->addItem("AFFiNE (via sidecar)", "affine");
+    typeCombo->addItem("AFFiNE", "affine");
 
     pathRow = new QWidget();
     auto *pathLayout = new QHBoxLayout(pathRow);
@@ -398,29 +484,29 @@ QWidget *SettingsWindow::buildConnectionsPage() {
     pathLayout->addWidget(browse);
 
     urlEdit = new QLineEdit();
-    urlEdit->setAccessibleName("Sidecar URL");
-    urlEdit->setPlaceholderText("http://your-sidecar-host:8787");
+    urlEdit->setAccessibleName("AFFiNE bridge address");
+    urlEdit->setPlaceholderText("Ask whoever set up your AFFiNE server");
     tokenRow = new QWidget();
     auto *tokenLayout = new QHBoxLayout(tokenRow);
     tokenLayout->setContentsMargins(0, 0, 0, 0);
     tokenEdit = new QLineEdit();
-    tokenEdit->setAccessibleName("Sidecar token");
+    tokenEdit->setAccessibleName("Access key");
     tokenEdit->setEchoMode(QLineEdit::Password);
-    tokenEdit->setPlaceholderText("token printed by the sidecar's install.sh");
+    tokenEdit->setPlaceholderText("Ask whoever set up your AFFiNE server");
     auto *showToken = new QCheckBox("Show");
-    showToken->setAccessibleName("Show sidecar token");
+    showToken->setAccessibleName("Show access key");
     tokenLayout->addWidget(tokenEdit, 1);
     tokenLayout->addWidget(showToken);
     connectorEdit = new QLineEdit();
-    connectorEdit->setAccessibleName("Sidecar connector name");
-    connectorEdit->setPlaceholderText("a name from the sidecar's connectors.json");
+    connectorEdit->setAccessibleName("Workspace name");
+    connectorEdit->setPlaceholderText("Ask whoever set up your AFFiNE server");
 
     form->addRow("Name", nameEdit);
     form->addRow("Type", typeCombo);
     form->addRow("Folder", pathRow);
-    form->addRow("Sidecar URL", urlEdit);
-    form->addRow("Token", tokenRow);
-    form->addRow("Connector", connectorEdit);
+    form->addRow("AFFiNE bridge address", urlEdit);
+    form->addRow("Access key", tokenRow);
+    form->addRow("Workspace name", connectorEdit);
     formRoot->addLayout(form);
 
     connError = new QLabel();
@@ -430,9 +516,15 @@ QWidget *SettingsWindow::buildConnectionsPage() {
     urlWarning = new QLabel();
     urlWarning->setWordWrap(true);
     urlWarning->setProperty("tone", "warn");
-    urlWarning->setAccessibleName("Sidecar URL warning");
+    urlWarning->setAccessibleName("Bridge address warning");
     urlWarning->hide();
     formRoot->addWidget(urlWarning);
+    folderNotice = new QLabel();
+    folderNotice->setWordWrap(true);
+    folderNotice->setProperty("tone", "warn");
+    folderNotice->setAccessibleName("Folder permission notice");
+    folderNotice->hide();
+    formRoot->addWidget(folderNotice);
 
     auto *actions = new QHBoxLayout();
     testButton = makeButton("Send test note");
@@ -593,15 +685,32 @@ void SettingsWindow::refreshConnectionState() {
     setInvalid(tokenEdit, affine && c.sidecarToken.trimmed().isEmpty());
     setInvalid(connectorEdit, affine && c.sidecarConnector.trimmed().isEmpty());
     QString why = validateConnection(c);
-    if (why.isEmpty() && duplicate[row]) why = "uses a name another connection already has";
-    setTone(connError, "error", why.isEmpty() ? QString() : "This connection " + why + ".");
+    if (why.isEmpty() && duplicate[row]) why = "uses a name another destination already has";
+    QString message = why.isEmpty() ? QString() : "This destination " + why + ".";
+    if (affine && !why.isEmpty()) {
+        const QString url = c.sidecarUrl.trimmed().toLower();
+        if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://")))
+            message = "Enter the bridge address (it starts with https://).";
+        else if (c.sidecarToken.trimmed().isEmpty()) message = "Enter the access key.";
+        else if (c.sidecarConnector.trimmed().isEmpty()) message = "Enter the workspace name.";
+    }
+    setTone(connError, "error", message);
     // Non-blocking: plain http is fine on this PC, a home network or a tailnet, but not beyond.
     const bool insecure = affine && isInsecureRemoteUrl(c.sidecarUrl);
-    setTone(urlWarning, "warn", insecure ? QStringLiteral("Warning: this http:// address is not on this PC, a private "
-                                                          "network or a Tailscale tailnet, so the token and your notes "
-                                                          "would travel unencrypted. Use https:// if you can.")
+    setTone(urlWarning, "warn", insecure ? QStringLiteral("This address is not encrypted. Only use it on your home network.")
                                          : QString());
     urlWarning->setVisible(insecure);
+    // Folders that arrived with the account's settings are not written to until saved here.
+    QString notice;
+    if (!affine && !c.path.trimmed().isEmpty()) {
+        const QString key = folderKey(c.path);
+        if (key.isEmpty())
+            notice = "This folder path contains \"..\", so notes from your other devices are not filed here.";
+        else if (savedFolders.contains(key) && !approvedFolderKeys.contains(key))
+            notice = "New folder from your account. Save settings to allow Offnote to write here.";
+    }
+    setTone(folderNotice, "warn", notice);
+    folderNotice->setVisible(!notice.isEmpty());
     testButton->setEnabled(!testing && why.isEmpty());
 }
 
@@ -886,9 +995,8 @@ QWidget *SettingsWindow::buildGeneralPage() {
 
 // --------------------------------------------------------------------- Sync
 
-// The hub this PC syncs notes with, plus the sign-in that mints this PC's
-// device token. The URL is a normal saved setting; the token is sealed in
-// the OS credential store and never appears here, in config.yaml, or in QR.
+// The account this PC syncs with. The URL is a normal saved setting; the device
+// token is sealed in the OS credential store and never appears here or in config.yaml.
 QWidget *SettingsWindow::buildSyncPage() {
     auto *page = new QWidget();
     auto *pageLayout = new QVBoxLayout(page);
@@ -899,211 +1007,214 @@ QWidget *SettingsWindow::buildSyncPage() {
     auto *root = new QVBoxLayout(content);
     root->setContentsMargins(24, 20, 24, 16);
     root->setSpacing(14);
-    root->addWidget(heading("Sync", "Connect this PC to your Offnote web account. Eligible unsynced notes already "
-                                    "in this PC's outbox and future notes will join that account; notes from the account "
-                                    "will appear on this PC."));
+    root->addWidget(heading("Sync", "Sign in to your Offnote account. Your notes and settings then match on this PC, "
+                                    "the web and your phone."));
+    auto *same = new QLabel("Web, desktop and phone all use the same account.");
+    same->setWordWrap(true);
+    root->addWidget(same);
 
     auto *form = new QFormLayout();
     syncUrlEdit = new QLineEdit(draft.serverUrl);
-    syncUrlEdit->setAccessibleName("Sync server URL");
-    syncUrlEdit->setPlaceholderText("https://notes.example.org");
-    form->addRow("Server URL", syncUrlEdit);
+    syncUrlEdit->setAccessibleName("Server address");
+    syncUrlEdit->setPlaceholderText("http://my-server:8091");
+    form->addRow("Server address", syncUrlEdit);
+    auto *urlHelp = new QLabel("The address of your Offnote website, for example http://my-server:8091");
+    urlHelp->setWordWrap(true);
+    urlHelp->setProperty("tone", "muted");
+    form->addRow(QString(), urlHelp);
     connect(syncUrlEdit, &QLineEdit::textChanged, this, [this](const QString &text) {
         draft.serverUrl = text.trimmed();
         markDirty();
     });
     root->addLayout(form);
 
-    syncWebButton = makeButton("Open web account to register or sign in");
-    syncWebButton->setAccessibleName("Open web account to register or sign in");
-    root->addWidget(syncWebButton);
-    auto *webSteps = new QLabel("In the web account, choose Connect desktop and copy the one-time code here. "
-                                "Or sign in below with your account name and password.");
-    webSteps->setWordWrap(true);
-    webSteps->setProperty("tone", "muted");
-    root->addWidget(webSteps);
-    connect(syncWebButton, &QPushButton::clicked, this, [this] {
-        const QUrl url(syncUrlEdit->text().trimmed());
-        if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty() ||
-            !url.userInfo().isEmpty() || !url.query().isEmpty() || !url.fragment().isEmpty()) {
-            setTone(syncStatus, "error", "Enter and save a valid web server URL first.");
-            return;
-        }
-        if (!QDesktopServices::openUrl(url))
-            setTone(syncStatus, "error", "The web account page could not be opened.");
-    });
-
-    auto *codeRow = new QHBoxLayout();
-    syncCodeEdit = new QLineEdit();
-    syncCodeEdit->setAccessibleName("One-time web connection code");
-    syncCodeEdit->setPlaceholderText("One-time code from web Settings");
-    codeRow->addWidget(syncCodeEdit, 1);
-    syncCodeButton = makeButton("Connect with code", "primary");
-    syncCodeButton->setAccessibleName("Connect with one-time code");
-    codeRow->addWidget(syncCodeButton);
-    root->addLayout(codeRow);
-
+    // Signed out: name, password, Sign in, Create account on the website.
+    syncSignedOut = new QWidget();
+    auto *out = new QVBoxLayout(syncSignedOut);
+    out->setContentsMargins(0, 0, 0, 0);
+    out->setSpacing(10);
+    auto *credentials = new QFormLayout();
     syncUserEdit = new QLineEdit();
-    syncUserEdit->setAccessibleName("Sync username");
-    syncUserEdit->setPlaceholderText("Username");
-    root->addWidget(syncUserEdit);
+    syncUserEdit->setAccessibleName("Username");
+    credentials->addRow("Username", syncUserEdit);
     syncPassEdit = new QLineEdit();
-    syncPassEdit->setAccessibleName("Sync password");
-    syncPassEdit->setPlaceholderText("Password (used once to sign in, never stored)");
+    syncPassEdit->setAccessibleName("Password");
     syncPassEdit->setEchoMode(QLineEdit::Password);
-    root->addWidget(syncPassEdit);
+    credentials->addRow("Password", syncPassEdit);
+    out->addLayout(credentials);
+    syncButton = makeButton("Sign in", "primary");
+    syncButton->setAccessibleName("Sign in to your account");
+    syncRegisterButton = makeButton("Create account on the website");
+    syncRegisterButton->setAccessibleName("Create account on the website");
+    auto *outRow = new QHBoxLayout();
+    outRow->addWidget(syncButton);
+    outRow->addWidget(syncRegisterButton);
+    outRow->addStretch(1);
+    out->addLayout(outRow);
+    auto *passwordNote = new QLabel("Your password is used once to sign in and is not kept.");
+    passwordNote->setWordWrap(true);
+    passwordNote->setProperty("tone", "muted");
+    out->addWidget(passwordNote);
+    root->addWidget(syncSignedOut);
+
+    // Signed in: the account name and Sign out of this PC.
+    syncSignedIn = new QWidget();
+    auto *in = new QVBoxLayout(syncSignedIn);
+    in->setContentsMargins(0, 0, 0, 0);
+    in->setSpacing(10);
+    syncAccountLabel = new QLabel();
+    syncAccountLabel->setTextFormat(Qt::PlainText);
+    syncAccountLabel->setWordWrap(true);
+    syncAccountLabel->setAccessibleName("Signed-in account");
+    in->addWidget(syncAccountLabel);
+    syncSignOutButton = makeButton("Sign out of this PC", "danger");
+    syncSignOutButton->setAccessibleName("Sign out of this PC");
+    auto *inRow = new QHBoxLayout();
+    inRow->addWidget(syncSignOutButton);
+    inRow->addStretch(1);
+    in->addLayout(inRow);
+    root->addWidget(syncSignedIn);
 
     syncStatus = new QLabel();
     syncStatus->setWordWrap(true);
     syncStatus->setProperty("tone", "muted");
     root->addWidget(syncStatus);
 
-    syncButton = makeButton("Sign in and sync", "primary");
-    syncButton->setAccessibleName("Sign in to sync");
-    auto *row = new QHBoxLayout();
-    row->addWidget(syncButton);
-    row->addStretch(1);
-    root->addLayout(row);
+    downloadAudioCheck = new QCheckBox("Download audio recordings");
+    downloadAudioCheck->setAccessibleName("Download audio recordings");
+    downloadAudioCheck->setChecked(draft.downloadAudio);
+    root->addWidget(downloadAudioCheck);
+    auto *audioHint = new QLabel("Voice notes from your phone always arrive here as text. Turn this on to also keep "
+                                 "their recordings on this PC. Only this PC uses this setting.");
+    audioHint->setWordWrap(true);
+    audioHint->setProperty("tone", "muted");
+    root->addWidget(audioHint);
+    connect(downloadAudioCheck, &QCheckBox::toggled, this, [this](bool on) {
+        draft.downloadAudio = on;
+        markDirty();
+    });
+
     root->addStretch(1);
     scroll->setWidget(content);
     pageLayout->addWidget(scroll);
 
-    connect(syncCodeButton, &QPushButton::clicked, this, [this] {
-        const QString serverUrl = syncUrlEdit->text().trimmed();
-        const QString code = syncCodeEdit->text().trimmed();
-        if (serverUrl.isEmpty() || code.isEmpty()) {
-            setTone(syncStatus, "error", "Enter the web server URL and one-time code first.");
+    connect(syncRegisterButton, &QPushButton::clicked, this, [this] {
+        QString base = syncUrlEdit->text().trimmed();
+        while (base.endsWith('/')) base.chop(1);
+        const QUrl url(base + "/register");
+        if (base.isEmpty() || !url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty() ||
+            !url.userInfo().isEmpty() || !url.query().isEmpty() || !url.fragment().isEmpty()) {
+            setTone(syncStatus, "error", "Enter the server address first, for example http://my-server:8091");
             return;
         }
-        if (dirty) {
-            setTone(syncStatus, "error", "Save the web server URL before connecting.");
-            return;
-        }
-        syncCodeButton->setEnabled(false);
-        syncButton->setEnabled(false);
-        setTone(syncStatus, "muted", "Connecting this PC…");
+        if (!QDesktopServices::openUrl(url)) setTone(syncStatus, "error", "The web page could not be opened.");
+    });
+
+    connect(syncSignOutButton, &QPushButton::clicked, this, [this] {
+        const SyncCredential stored = loadSyncCredential();
+        syncSignOutButton->setEnabled(false);
+        setTone(syncStatus, "muted", "Signing out of this PC...");
         QPointer<SettingsWindow> guard(this);
-        QThreadPool::globalInstance()->start([guard, serverUrl, code] {
-            QString token, username, error;
-            bool ok = redeemPairingCode(serverUrl, code, QStringLiteral("windows"), &token, &username, &error);
-            if (ok) ok = finishSyncConnection(serverUrl, token, username, &error);
-            QMetaObject::invokeMethod(qApp, [guard, ok, error] {
-                if (!guard) return;
-                guard->syncCodeButton->setEnabled(true);
-                guard->syncButton->setEnabled(true);
-                guard->syncCodeEdit->clear();
-                if (ok) {
-                    guard->lastSyncMessage = QStringLiteral("Connected. Sync is starting.");
-                    guard->lastSyncSucceeded = true;
-                    guard->refreshSyncPage();
-                    if (guard->syncNow) guard->syncNow();
-                } else {
-                    guard->showSyncMessage(error, false);
+        const QString currentServer = syncUrlEdit->text().trimmed();
+        QThreadPool::globalInstance()->start([guard, stored, currentServer] {
+            SyncCredential bound = stored;
+            QString ignored, revokeError;
+            bool revoked = false;
+            if (bound.serverUrl.isEmpty()) {
+                if (resolveSyncCredential(currentServer, &bound, &ignored))
+                    revoked = revokeSyncDevice(bound.serverUrl, bound.token, &revokeError);
+            } else {
+                revoked = revokeSyncDevice(bound.serverUrl, bound.token, &revokeError);
+            }
+            clearSyncToken();
+            QDir(attachmentsDir()).removeRecursively();  // downloaded recordings leave with the account
+            {
+                // Signing in again sets up the account settings from the start.
+                Store store;
+                if (store.open(dbPath(), &ignored)) {
+                    store.setSyncState(kConfigRevision, QString());
+                    store.setSyncState(kConfigPushBase, QString());
                 }
+            }
+            QMetaObject::invokeMethod(qApp, [guard, revoked] {
+                if (!guard) return;
+                guard->syncSignOutButton->setEnabled(true);
+                guard->lastSyncMessage = revoked
+                    ? QStringLiteral("Signed out of this PC. Notes already synced stay in your account.")
+                    : QStringLiteral("Signed out of this PC. The server could not be reached to confirm it; you can "
+                                     "remove this PC from the devices list on the web.");
+                guard->lastSyncSucceeded = revoked;
+                guard->refreshSyncPage();
+                guard->refreshPhonePage();
             }, Qt::QueuedConnection);
         });
     });
 
-    connect(syncButton, &QPushButton::clicked, this, [this] {
-        const SyncCredential stored = loadSyncCredential();
-        if (!stored.token.isEmpty()) {
-            syncButton->setEnabled(false);
-            syncCodeButton->setEnabled(false);
-            setTone(syncStatus, "muted", "Disconnecting this PC…");
-            QPointer<SettingsWindow> guard(this);
-            const QString currentServer = syncUrlEdit->text().trimmed();
-            QThreadPool::globalInstance()->start([guard, stored, currentServer] {
-                SyncCredential bound = stored;
-                QString ignored, revokeError;
-                bool revoked = false;
-                if (bound.serverUrl.isEmpty()) {
-                    if (resolveSyncCredential(currentServer, &bound, &ignored))
-                        revoked = revokeSyncDevice(bound.serverUrl, bound.token, &revokeError);
-                } else {
-                    revoked = revokeSyncDevice(bound.serverUrl, bound.token, &revokeError);
-                }
-                clearSyncToken();
-                QMetaObject::invokeMethod(qApp, [guard, revoked] {
-                    if (!guard) return;
-                    guard->syncButton->setEnabled(true);
-                    guard->syncCodeButton->setEnabled(true);
-                    guard->syncPassEdit->clear();
-                    guard->lastSyncMessage = revoked
-                        ? QStringLiteral("Disconnected on this PC. Notes already synced stay on the server.")
-                        : QStringLiteral("Disconnected on this PC. The server could not confirm token revocation; remove this device in web Settings if needed.");
-                    guard->lastSyncSucceeded = revoked;
-                    guard->refreshSyncPage();
-                }, Qt::QueuedConnection);
-            });
-            return;
-        }
+    auto signIn = [this] {
         const QString serverUrl = syncUrlEdit->text().trimmed();
         const QString username = syncUserEdit->text().trimmed();
         const QString password = syncPassEdit->text();
         if (serverUrl.isEmpty() || username.isEmpty() || password.isEmpty()) {
-            setTone(syncStatus, "error", "Enter the server URL, username and password first.");
+            setTone(syncStatus, "error", "Enter the server address, username and password first.");
             return;
         }
         if (dirty) {
-            setTone(syncStatus, "error", "You have unsaved changes. Save them first, then sign in.");
-            return;
+            save();  // the server address must be saved before this PC links to it
+            if (dirty) {
+                setTone(syncStatus, "error", "Settings could not be saved. Fix the problem shown at the bottom, then sign in.");
+                return;
+            }
         }
         syncButton->setEnabled(false);
-        syncCodeButton->setEnabled(false);
-        setTone(syncStatus, "muted", "Signing in\u2026");
+        setTone(syncStatus, "muted", "Signing in...");
         QPointer<SettingsWindow> guard(this);
-        QThreadPool::globalInstance()->start([guard, serverUrl, username, password] {
+        const QString label = computerName();
+        QThreadPool::globalInstance()->start([guard, serverUrl, username, password, label] {
             QString token, error;
-            bool ok = loginAndMintToken(serverUrl, username, password, QStringLiteral("windows"), &token, &error);
+            bool ok = loginAndMintToken(serverUrl, username, password, label, &token, &error);
             if (ok) ok = finishSyncConnection(serverUrl, token, username, &error);
             QMetaObject::invokeMethod(qApp, [guard, ok, error] {
                 if (!guard) return;
                 guard->syncButton->setEnabled(true);
-                guard->syncCodeButton->setEnabled(true);
                 guard->syncPassEdit->clear();
                 if (ok) {
-                    guard->lastSyncMessage = QStringLiteral("Connected. Sync is starting.");
+                    guard->lastSyncMessage = QStringLiteral("Signed in. Notes and settings are syncing now.");
                     guard->lastSyncSucceeded = true;
                     guard->refreshSyncPage();
+                    guard->refreshPhonePage();
                     if (guard->syncNow) guard->syncNow();
                 } else {
                     guard->showSyncMessage(error, false);
                 }
             }, Qt::QueuedConnection);
         });
-    });
+    };
+    connect(syncButton, &QPushButton::clicked, this, signIn);
+    connect(syncPassEdit, &QLineEdit::returnPressed, this, signIn);
     return page;
 }
 
 void SettingsWindow::refreshSyncPage() {
     if (!syncStatus) return;
     const SyncCredential credential = loadSyncCredential();
-    syncUserEdit->setText(QString());
+    const bool signedIn = !credential.token.isEmpty();
+    syncSignedOut->setVisible(!signedIn);
+    syncSignedIn->setVisible(signedIn);
+    syncUrlEdit->setReadOnly(signedIn);
     syncPassEdit->clear();
-    if (credential.token.isEmpty()) {
-        syncButton->setText("Sign in and sync");
-        syncButton->setAccessibleName("Sign in to sync");
-        syncCodeEdit->setEnabled(true);
-        syncCodeButton->setEnabled(true);
-        syncWebButton->setEnabled(true);
+    if (!signedIn) {
         if (!lastSyncMessage.isEmpty()) setTone(syncStatus, lastSyncSucceeded ? "ok" : "error", lastSyncMessage);
-        else setTone(syncStatus, "muted", "Not connected. Notes stay on this PC until you connect.");
-    } else {
-        syncButton->setText("Disconnect this PC");
-        syncButton->setAccessibleName("Disconnect this PC from web sync");
-        syncCodeEdit->setEnabled(false);
-        syncCodeButton->setEnabled(false);
-        syncWebButton->setEnabled(true);
-        SyncCredential resolved;
-        QString problem;
-        if (!resolveSyncCredential(draft.serverUrl, &resolved, &problem)) {
-            setTone(syncStatus, "error", problem);
-        } else if (!lastSyncMessage.isEmpty()) {
-            setTone(syncStatus, lastSyncSucceeded ? "ok" : "error", lastSyncMessage);
-        } else {
-            setTone(syncStatus, "ok", "Connected to " + resolved.username + ". Text notes sync both ways.");
-        }
+        else setTone(syncStatus, "muted", "Not signed in. Notes stay on this PC until you sign in.");
+        return;
     }
+    SyncCredential resolved;
+    QString problem;
+    const bool bound = resolveSyncCredential(draft.serverUrl, &resolved, &problem);
+    const QString name = bound ? resolved.username : credential.username;
+    syncAccountLabel->setText(name.isEmpty() ? QStringLiteral("Signed in.") : QStringLiteral("Signed in as %1.").arg(name));
+    if (!bound) setTone(syncStatus, "error", problem);
+    else if (!lastSyncMessage.isEmpty()) setTone(syncStatus, lastSyncSucceeded ? "ok" : "error", lastSyncMessage);
+    else setTone(syncStatus, "ok", "Notes and settings sync with your account.");
 }
 
 void SettingsWindow::showSyncMessage(const QString &message, bool success) {
@@ -1119,67 +1230,98 @@ QWidget *SettingsWindow::buildPhoneLoginPage() {
     auto *root = new QVBoxLayout(page);
     root->setContentsMargins(24, 20, 24, 16);
     root->setSpacing(14);
-    root->addWidget(heading("Phone login", "Scan a code with the Offnote app on your phone to copy these settings over."));
+    root->addWidget(heading("Sign in a phone", "Sign in the Offnote app on your phone by scanning a code."));
+    auto *same = new QLabel("Web, desktop and phone all use the same account.");
+    same->setWordWrap(true);
+    root->addWidget(same);
 
-    auto *warn = new QLabel("Anyone who scans this code gets your connections, including sidecar tokens. "
-                            "Your sync pairing code also travels in it when this PC is signed in; it is single-use and "
-                            "dies in 10 minutes. The transcription API key never does. Only scan it with your own phone. "
-                            "The code hides itself after 60 seconds.");
-    warn->setProperty("tone", "error");
-    warn->setWordWrap(true);
-    root->addWidget(warn);
+    // Signed out: point to the Sync page.
+    qrSignedOut = new QWidget();
+    auto *out = new QVBoxLayout(qrSignedOut);
+    out->setContentsMargins(0, 0, 0, 0);
+    auto *first = new QLabel("Sign in to your account first, then show the QR.");
+    first->setWordWrap(true);
+    out->addWidget(first);
+    auto *goSync = makeButton("Go to the Sync page", "primary");
+    goSync->setAccessibleName("Go to the Sync page to sign in");
+    auto *outRow = new QHBoxLayout();
+    outRow->addWidget(goSync);
+    outRow->addStretch(1);
+    out->addLayout(outRow);
+    root->addWidget(qrSignedOut);
+    connect(goSync, &QPushButton::clicked, this, [this] { nav->setCurrentRow(Sync); });
 
+    // Signed in: the sign-in QR.
+    qrSignedIn = new QWidget();
+    auto *in = new QVBoxLayout(qrSignedIn);
+    in->setContentsMargins(0, 0, 0, 0);
+    in->setSpacing(14);
+    auto *only = new QLabel("Scanning this signs in the phone only. It does not sign in this browser or this PC.");
+    only->setWordWrap(true);
+    only->setProperty("tone", "muted");
+    in->addWidget(only);
     qrImage = new QLabel();
-    qrImage->setAccessibleName("Login QR code");
+    qrImage->setAccessibleName("Phone sign-in QR code");
     qrImage->setAlignment(Qt::AlignCenter);
     qrImage->setMinimumSize(300, 300);
-    root->addWidget(qrImage, 0, Qt::AlignHCenter);
-
+    in->addWidget(qrImage, 0, Qt::AlignHCenter);
     qrStatus = new QLabel();
     qrStatus->setWordWrap(true);
     qrStatus->setAlignment(Qt::AlignCenter);
     qrStatus->setProperty("tone", "muted");
-    root->addWidget(qrStatus);
-
+    in->addWidget(qrStatus);
     auto *row = new QHBoxLayout();
     row->addStretch(1);
-    qrShow = makeButton("Show QR code", "primary");
-    qrShow->setAccessibleName("Show login QR code");
+    qrShow = makeButton("Show sign-in QR", "primary");
+    qrShow->setAccessibleName("Show sign-in QR");
     row->addWidget(qrShow);
     row->addStretch(1);
-    root->addLayout(row);
+    in->addLayout(row);
+    root->addWidget(qrSignedIn);
     root->addStretch(1);
 
+    // The pairing code works once and for 10 minutes; the QR hides itself when it expires.
     qrHideTimer = new QTimer(this);
-    qrHideTimer->setSingleShot(true);
-    qrHideTimer->setInterval(60000);
-    connect(qrHideTimer, &QTimer::timeout, this, [this] { hideQrCode("The code was hidden after 60 seconds."); });
+    qrHideTimer->setInterval(1000);
+    connect(qrHideTimer, &QTimer::timeout, this, [this] { tickQrCountdown(); });
     connect(qrShow, &QPushButton::clicked, this, [this] {
         if (qrHideTimer->isActive()) hideQrCode();
         else showQrCode();
     });
     hideQrCode();
+    refreshPhonePage();
     return page;
 }
 
-// The page starts with no code: it is only drawn after "Show QR code", and is cleared again
-// after 60 seconds, on leaving the page, or when the window closes.
+void SettingsWindow::tickQrCountdown() {
+    const qint64 left = QDateTime::currentDateTimeUtc().secsTo(qrExpires);
+    if (left <= 0) { hideQrCode("The code expired. Show a new one when your phone is ready."); return; }
+    setTone(qrStatus, "muted",
+            QStringLiteral("On your phone, open Offnote and choose Scan QR. This code works once and expires in %1:%2.")
+                .arg(left / 60).arg(left % 60, 2, 10, QChar('0')));
+}
+
+void SettingsWindow::refreshPhonePage() {
+    if (!qrSignedIn) return;
+    const bool signedIn = !loadSyncToken().isEmpty();
+    if (!signedIn) hideQrCode();
+    qrSignedIn->setVisible(signedIn);
+    qrSignedOut->setVisible(!signedIn);
+}
+
+// The page starts with no code: it is only drawn after "Show sign-in QR", and is cleared
+// when it expires, on leaving the page, or when the window closes.
 void SettingsWindow::hideQrCode(const QString &why) {
     if (!qrImage) return;
     qrHideTimer->stop();
     qrImage->clear();
-    qrShow->setText("Show QR code");
-    qrShow->setAccessibleName("Show login QR code");
-    setTone(qrStatus, "muted", why.isEmpty() ? QStringLiteral("Press Show QR code when your phone is ready to scan.") : why);
+    qrShow->setText("Show sign-in QR");
+    qrShow->setAccessibleName("Show sign-in QR");
+    setTone(qrStatus, "muted", why.isEmpty() ? QStringLiteral("Press Show sign-in QR when your phone is ready to scan.") : why);
 }
 
-void SettingsWindow::renderQrPayload(const QString &payload, const QString &doneMessage) {
+void SettingsWindow::renderQrPayload(const QString &payload) {
     if (!qrImage) return;
-    if (payload.size() > qrlogin::kMaxPayloadChars) {
-        hideQrCode();
-        setTone(qrStatus, "error", "These settings are too large for a QR code. Remove a connection and try again.");
-        return;
-    }
     // MEDIUM error correction still reads when part of the window is covered.
     try {
         const qrcodegen::QrCode qr =
@@ -1193,48 +1335,23 @@ void SettingsWindow::renderQrPayload(const QString &payload, const QString &done
                 if (qr.getModule(x, y)) small.setPixel(x + border, y + border, 0x000000);
         const int want = 300;
         qrImage->setPixmap(QPixmap::fromImage(small.scaled(want, want, Qt::KeepAspectRatio, Qt::FastTransformation)));
-        qrShow->setText("Hide QR code");
-        qrShow->setAccessibleName("Hide login QR code");
+        qrShow->setText("Hide QR");
+        qrShow->setAccessibleName("Hide sign-in QR");
+        qrExpires = QDateTime::currentDateTimeUtc().addSecs(10 * 60);
         qrHideTimer->start();
-        setTone(qrStatus, "muted", doneMessage);
+        tickQrCountdown();  // show the countdown right away
     } catch (const std::exception &) {
         hideQrCode();
-        setTone(qrStatus, "error", "The QR code could not be made. Remove a connection and try again.");
+        setTone(qrStatus, "error", "The QR code could not be made. Try again.");
     }
 }
 
 void SettingsWindow::showQrCode() {
-    if (!qrImage) return;
-    // The code must match config.yaml on disk, so unsaved edits are never encoded.
-    if (dirty) {
-        hideQrCode();
-        setTone(qrStatus, "error", "You have unsaved changes. Save them first, then show the code.");
-        return;
-    }
-    const QStringList errors = validateConfig(draft);
-    if (!errors.isEmpty()) {
-        hideQrCode();
-        setTone(qrStatus, "error", "Fix the settings first (" + errors.first() + "), then show the code.");
-        return;
-    }
-    SyncCredential credential;
-    QString bindingError;
-    const bool linked = !draft.serverUrl.trimmed().isEmpty() &&
-                        resolveSyncCredential(draft.serverUrl.trimmed(), &credential, &bindingError);
-    if (!linked) {
-        // Not signed in: plain config handoff, no sync pairing.
-        renderQrPayload(qrlogin::buildPayload(draft),
-                        "On your phone: Offnote Settings, Scan QR, then Save. Folder paths of this PC are "
-                        "left out. Sync is not included; connect this PC to the same account first. The code hides "
-                        "itself in 60 seconds.");
-        return;
-    }
-    // Signed in: mint a single-use pairing code so the phone gets its own
-    // device token, then show the v2 envelope.
-    if (qrBusy) return;
+    if (!qrImage || qrBusy) return;
+    if (loadSyncToken().isEmpty()) { refreshPhonePage(); return; }
     qrBusy = true;
     qrShow->setEnabled(false);
-    setTone(qrStatus, "muted", "Making a one-time pairing code\u2026");
+    setTone(qrStatus, "muted", "Making a one-time sign-in code...");
     QPointer<SettingsWindow> guard(this);
     const QString serverUrl = draft.serverUrl.trimmed();
     QThreadPool::globalInstance()->start([guard, serverUrl] {
@@ -1249,9 +1366,9 @@ void SettingsWindow::showQrCode() {
                 setTone(guard->qrStatus, "error", error);
                 return;
             }
-            guard->renderQrPayload(qrlogin::buildPayloadV2(serverUrl, code, guard->draft),
-                                   "On your phone: Offnote Settings, Scan QR, then Save. This code pairs sync too "
-                                   "and dies in 10 minutes. The code hides itself in 60 seconds.");
+            // Only shown while the Phone page is open.
+            if (guard->nav->currentRow() != PhoneLogin) return;
+            guard->renderQrPayload(qrlogin::buildSigninUri(serverUrl, code));
         }, Qt::QueuedConnection);
     });
 }
@@ -1263,7 +1380,7 @@ QWidget *SettingsWindow::buildOutboxPage() {
     auto *root = new QVBoxLayout(page);
     root->setContentsMargins(24, 20, 24, 16);
     root->setSpacing(14);
-    root->addWidget(heading("Outbox", "Every saved note and whether it has been delivered. Pending notes are retried every 30 seconds."));
+    root->addWidget(heading("Delivery log", "Every saved note and whether it has been delivered. Pending notes are retried every 30 seconds."));
 
     outboxSummary = new QLabel();
     outboxSummary->setProperty("tone", "muted");
@@ -1335,8 +1452,16 @@ void SettingsWindow::refreshOutbox() {
         if (!r.processed && !r.error.isEmpty()) state->setToolTip(r.error.left(300).toHtmlEscaped());
         state->setForeground(r.processed ? QColor("#5ae08a") : r.error.isEmpty() ? QColor("#8ba0f4") : QColor("#ff8a7a"));
         auto *dest = new QTableWidgetItem(r.targets.isEmpty() ? "-" : r.targets.split(',').join(", "));
-        const QString firstLine = r.data.section('\n', 0, 0);
+        QString firstLine = r.data.section('\n', 0, 0);
+        if (r.kind == "voice") {
+            // Voice notes show their transcript and where the recording is.
+            firstLine = "Voice: " + (firstLine.trimmed().isEmpty() ? QStringLiteral("(no transcript)") : firstLine) +
+                        " - " + audioStatus(r);
+        } else if (r.kind == "ink") {
+            firstLine = "Drawing" + (firstLine.trimmed().isEmpty() ? QString() : ": " + firstLine);
+        }
         auto *note = new QTableWidgetItem(firstLine);
+        note->setData(Qt::AccessibleTextRole, firstLine);
         note->setToolTip("<p style='white-space:pre'>" + r.data.left(600).toHtmlEscaped() + "</p>");
         outboxTable->setItem(i, 0, time);
         outboxTable->setItem(i, 1, state);
@@ -1382,8 +1507,7 @@ QWidget *SettingsWindow::buildAboutPage() {
             "- Delivered notes: keep 30 days, 90 days, or until you prune?\n"
             "- Encryption at rest: before or after public launch?\n"
             "- Voice transcription: default off; which provider to recommend?\n"
-            "- Reminders when travelling: keep local clock time or original moment?\n"
-            "- Phone-login QR: include the transcription API key, or re-enter it on the phone?",
+            "- Reminders when travelling: keep local clock time or original moment?",
             nullptr, "Open decisions");
     addText("See DECISIONS.md in the repository.", "muted", "Where decisions are recorded");
     root->addStretch(1);

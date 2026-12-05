@@ -16,6 +16,13 @@ struct NoteRow {
     bool processed = false;
     QString uuid;     // client-stable sync identity, empty on pre-sync rows until backfilled
     bool synced = false;  // confirmed by the web hub; pulled rows land true
+    // Notes with audio or drawings (docs/ACCOUNT-SYNC-V2.md section 3). Rows from
+    // before schema version 3 read as plain text notes.
+    QString kind = QStringLiteral("text");  // text | voice | ink
+    QString attachmentSha256;
+    QString attachmentMime;
+    qint64 attachmentSize = 0;
+    bool attachmentAvailable = false;  // the file is on the server
 };
 
 // One forward step of the quicknote.db schema. PRAGMA user_version records the last step
@@ -68,6 +75,16 @@ public:
     // Files one pulled server row: processed with no targets, so delivery
     // never re-posts it. OR IGNORE dedupes re-pulled pages by uuid.
     bool insertPulled(const QString &createdAt, const QString &data, const QString &tags, const QString &uuid, QString *error = nullptr);
+    // Files one pulled row as given: `processed`, `targets`, kind and attachment
+    // fields are taken from `note`. A row already present (same uuid) only gets
+    // its attachment_available refreshed when it came from sync.
+    bool insertPulled(const NoteRow &note, QString *error = nullptr);
+    // Small key/value sync state (config revision, link time, ...), kept in the
+    // sync_state table next to the watermark.
+    QString syncState(const QString &key);
+    bool setSyncState(const QString &key, const QString &value);
+    // Pulled voice notes whose audio is on the server, newest first.
+    QList<NoteRow> serverAudio(int limit);
 
 private:
     QList<NoteRow> query(const char *sql, int limit);
@@ -78,4 +95,6 @@ private:
     // stay compatible with older files (including a newer app's database
     // opened read-only) by selecting only the columns that exist.
     bool syncCols = false;
+    bool attachCols = false;  // the version 3 kind/attachment columns exist
+    QByteArray columns() const;
 };

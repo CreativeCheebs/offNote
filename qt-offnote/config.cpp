@@ -123,7 +123,8 @@ void emitUnknownKeys(YAML::Emitter &out, const QByteArray &extra) {
 }
 
 const std::initializer_list<const char *> kTopKeys = {"version", "shortcuts", "connections", "routing", "sync"};
-const std::initializer_list<const char *> kSyncKeys = {"server_url"};
+const std::initializer_list<const char *> kSyncKeys = {"server_url", "download_audio"};
+const std::initializer_list<const char *> kSharedKeys = {"connections", "routing", "transcription"};
 const std::initializer_list<const char *> kShortcutKeys = {"toggle_note", "save_note"};
 const std::initializer_list<const char *> kConnectionKeys = {"name", "type", "path", "sidecar_url", "sidecar_token", "sidecar_connector"};
 const std::initializer_list<const char *> kRoutingKeys = {"tags", "default"};
@@ -220,6 +221,8 @@ bool parseConfig(const QByteArray &yaml, AppConfig &out, QString *error) {
         const YAML::Node sync = root["sync"];
         if (sync.IsDefined() && sync.IsMap()) {
             cfg.serverUrl = scalar(sync["server_url"]);
+            const QString audio = scalar(sync["download_audio"]).trimmed().toLower();
+            cfg.downloadAudio = audio == "true" || audio == "yes" || audio == "on";
             cfg.syncExtra = unknownKeys(sync, kSyncKeys);
         }
         out = cfg;
@@ -284,9 +287,10 @@ QByteArray serializeConfig(const AppConfig &config) {
     emitUnknownKeys(out, config.routingExtra);
     out << YAML::EndMap;
 
-    if (!config.serverUrl.isEmpty() || !config.syncExtra.isEmpty()) {
+    if (!config.serverUrl.isEmpty() || config.downloadAudio || !config.syncExtra.isEmpty()) {
         out << YAML::Key << "sync" << YAML::Value << YAML::BeginMap;
         if (!config.serverUrl.isEmpty()) emitField(out, "server_url", config.serverUrl);
+        if (config.downloadAudio) out << YAML::Key << "download_audio" << YAML::Value << true;
         emitUnknownKeys(out, config.syncExtra);
         out << YAML::EndMap;
     }
@@ -361,19 +365,110 @@ bool saveConfig(const AppConfig &config, QString *error) {
     return true;
 }
 
+QByteArray sharedSectionsYaml(const AppConfig &config) {
+    const QByteArray full = serializeConfig(config);
+    const YAML::Node root = YAML::Load(std::string(full.constData(), static_cast<size_t>(full.size())));
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    for (const auto &entry : root) {
+        if (!isKnownKey(entry.first, kSharedKeys)) continue;
+        out << YAML::Key;
+        emitNode(out, entry.first);
+        out << YAML::Value;
+        emitNode(out, entry.second);
+    }
+    out << YAML::EndMap;
+    return QByteArray(out.c_str()) + "\n";
+}
+
+bool sharedSectionsEmpty(const AppConfig &config) {
+    if (!config.connections.isEmpty() || !config.tagRoutes.isEmpty() || !config.defaultConnection.trimmed().isEmpty() ||
+        !config.routingExtra.isEmpty())
+        return false;
+    try {
+        const YAML::Node extra = YAML::Load(std::string(config.extra.constData(), static_cast<size_t>(config.extra.size())));
+        return !(extra.IsMap() && extra["transcription"].IsDefined());
+    } catch (const std::exception &) {
+        return true;
+    }
+}
+
+bool adoptSharedSections(const AppConfig &local, const QByteArray &serverYaml, AppConfig *out, QString *error) {
+    try {
+        const YAML::Node server = YAML::Load(std::string(serverYaml.constData(), static_cast<size_t>(serverYaml.size())));
+        if (server.IsDefined() && !server.IsNull() && !server.IsMap())
+            throw YAML::Exception(YAML::Mark::null_mark(), "account settings must be a mapping");
+        if (server.IsMap()) {
+            for (const auto &entry : server)
+                if (!isKnownKey(entry.first, kSharedKeys))
+                    throw YAML::Exception(YAML::Mark::null_mark(), "account settings hold a section this app does not share");
+        }
+        const QByteArray full = serializeConfig(local);
+        const YAML::Node root = YAML::Load(std::string(full.constData(), static_cast<size_t>(full.size())));
+        YAML::Emitter merged;
+        merged << YAML::BeginMap;
+        for (const auto &entry : root) {  // device-local keys, in their order
+            if (isKnownKey(entry.first, kSharedKeys)) continue;
+            merged << YAML::Key;
+            emitNode(merged, entry.first);
+            merged << YAML::Value;
+            emitNode(merged, entry.second);
+        }
+        if (server.IsMap()) {
+            for (const auto &entry : server) {
+                merged << YAML::Key;
+                emitNode(merged, entry.first);
+                merged << YAML::Value;
+                emitNode(merged, entry.second);
+            }
+        }
+        merged << YAML::EndMap;
+        AppConfig result;
+        if (!parseConfig(QByteArray(merged.c_str()), result, error)) return false;
+        if (out) *out = result;
+        return true;
+    } catch (const YAML::Exception &e) {
+        // e.what() names a line/column or the reason above, never the values.
+        if (error) *error = QStringLiteral("could not read the account settings: ") + QString::fromUtf8(e.what());
+        return false;
+    } catch (const std::exception &) {
+        if (error) *error = QStringLiteral("could not read the account settings");
+        return false;
+    }
+}
+
+QString attachmentsDir() { return dataDir() + "/attachments"; }
+
+QString attachmentFileName(const QString &sha256, const QString &mime) {
+    if (sha256.size() != 64) return QString();
+    for (const QChar ch : sha256)
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'))) return QString();
+    const QString type = mime.section(';', 0, 0).trimmed().toLower();
+    QString ext = "bin";
+    if (type == "audio/mp4" || type == "audio/m4a" || type == "audio/x-m4a" || type == "audio/aac") ext = "m4a";
+    else if (type == "audio/mpeg" || type == "audio/mp3") ext = "mp3";
+    else if (type == "audio/ogg" || type == "audio/opus") ext = "ogg";
+    else if (type == "audio/webm") ext = "webm";
+    else if (type == "audio/wav" || type == "audio/x-wav" || type == "audio/wave") ext = "wav";
+    else if (type == "audio/3gpp") ext = "3gp";
+    else if (type == "image/png") ext = "png";
+    return sha256.toLower() + "." + ext;
+}
+
 QString validateConnection(const Connection &c) {
     if (c.name.trimmed().isEmpty()) return "needs a name";
     if (c.name.contains(',')) return "name cannot contain a comma";
     if (c.type == "markdown" || c.type == "obsidian" || c.type == "logseq") {
         if (c.path.trimmed().isEmpty()) return "needs a folder path";
     } else if (c.type == "affine") {
-        if (c.sidecarUrl.trimmed().isEmpty() || c.sidecarToken.trimmed().isEmpty() || c.sidecarConnector.trimmed().isEmpty())
-            return "needs a sidecar URL, token and connector name";
+        if (c.sidecarUrl.trimmed().isEmpty()) return "needs the AFFiNE bridge address";
         const QString url = c.sidecarUrl.trimmed().toLower();
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return "needs a sidecar URL starting with http:// or https://";
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return "needs a bridge address starting with https://";
+        if (c.sidecarToken.trimmed().isEmpty()) return "needs the access key";
+        if (c.sidecarConnector.trimmed().isEmpty()) return "needs the workspace name";
         // The token goes into an HTTP header: visible ASCII only, so it can never inject a header.
         for (const QChar ch : c.sidecarToken)
-            if (ch.unicode() < 0x21 || ch.unicode() > 0x7E) return "has a token with spaces, line breaks or non-ASCII characters";
+            if (ch.unicode() < 0x21 || ch.unicode() > 0x7E) return "has an access key with spaces, line breaks or non-ASCII characters";
     } else {
         return QStringLiteral("has unknown type '%1'").arg(c.type);
     }

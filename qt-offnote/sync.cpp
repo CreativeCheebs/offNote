@@ -1,13 +1,18 @@
 #include "sync.h"
 
 #include "config.h"
+#include "router.h"
 #include "secstore.h"
 #include "store.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QMetaObject>
+#include <QSaveFile>
 #include <QThreadPool>
-#include <QUrl>
 #include <QUrl>
 #include <functional>
 #include <memory>
@@ -65,9 +70,11 @@ struct Handle {
     Handle &operator=(const Handle &) = delete;
 };
 
-// method is "GET" or "POST"; an empty userAgent keeps the default.
+// method is "GET", "POST", "PUT" or "DELETE". Bodies are read up to 1 MB. With a
+// `sink`, a 200 body goes there instead (up to `maxBytes`; more fails the call).
 bool httpRequest(const QString &method, const QString &url, const QString &token, const QByteArray &body,
-                 int *status, QString *responseBody, QString *error) {
+                 int *status, QByteArray *responseBody, QString *error,
+                 const std::function<bool(const char *, qint64)> &sink = {}, qint64 maxBytes = 0) {
     for (const QChar ch : token) {
         if (ch.unicode() < 0x21 || ch.unicode() > 0x7E) {
             if (error) *error = "sync failed: the token has characters that are not allowed in a header";
@@ -114,13 +121,40 @@ bool httpRequest(const QString &method, const QString &url, const QString &token
     if (status) *status = static_cast<int>(code);
     QByteArray out;
     DWORD available = 0;
+    if (sink && code == 200) {
+        qint64 total = 0;
+        while (true) {
+            if (!WinHttpQueryDataAvailable(request.h, &available)) {
+                if (error) *error = QStringLiteral("download failed: ") + winHttpMessage(GetLastError());
+                return false;
+            }
+            if (available == 0) break;
+            QByteArray chunk(static_cast<qsizetype>(available), Qt::Uninitialized);
+            DWORD read = 0;
+            if (!WinHttpReadData(request.h, chunk.data(), available, &read)) {
+                if (error) *error = QStringLiteral("download failed: ") + winHttpMessage(GetLastError());
+                return false;
+            }
+            if (read == 0) break;
+            total += read;
+            if (total > maxBytes) {
+                if (error) *error = QStringLiteral("download failed: the file is larger than expected");
+                return false;
+            }
+            if (!sink(chunk.constData(), read)) {
+                if (error) *error = QStringLiteral("download failed: could not write the file");
+                return false;
+            }
+        }
+        return true;
+    }
     while (out.size() < 1 * 1024 * 1024 && WinHttpQueryDataAvailable(request.h, &available) && available > 0) {
         QByteArray chunk(static_cast<qsizetype>(available), Qt::Uninitialized);
         DWORD read = 0;
         if (!WinHttpReadData(request.h, chunk.data(), available, &read) || read == 0) break;
         out.append(chunk.constData(), read);
     }
-    if (responseBody) *responseBody = QString::fromUtf8(out);
+    if (responseBody) *responseBody = out;
     return true;
 }
 
@@ -178,10 +212,25 @@ QList<NoteRow> parsePullNotes(const QByteArray &body, QString *watermarkOut) {
         const QJsonObject o = v.toObject();
         const QString uuid = o.value("uuid").toString();
         const QString text = o.value("body").toString();
-        if (uuid.isEmpty() || text.isEmpty()) continue;
+        QString kind = o.value("kind").toString().trimmed().toLower();
+        if (kind != "voice" && kind != "ink") kind = QStringLiteral("text");
+        const QJsonObject attachment = o.value("attachment").toObject();
+        // The sha256 names a file on this PC and a URL path, so only plain hex is accepted.
+        const QString sha = attachment.value("sha256").toString().trimmed().toLower();
+        const bool hasFile = !attachmentFileName(sha, QString()).isEmpty();
+        // A voice or drawing note's text may be empty (transcription off or failed, or
+        // the recording kept on the phone); skipping it would stall the pull cursor.
+        if (uuid.isEmpty() || (text.isEmpty() && kind == "text")) continue;
         NoteRow r;
         r.uuid = uuid;
         r.data = text;
+        r.kind = kind;
+        if (hasFile) {
+            r.attachmentSha256 = sha;
+            r.attachmentMime = attachment.value("mime").toString().trimmed();
+            r.attachmentSize = static_cast<qint64>(attachment.value("size").toDouble(0));
+            r.attachmentAvailable = o.value("attachment_available").toBool(false);
+        }
         r.createdAt = o.value("created_at").toString();
         r.tags = [&o]() {
             QStringList tags;
@@ -215,7 +264,8 @@ SyncPushResult pushNotes(const QString &serverUrl, const QString &token, const Q
         return result;
     }
     int status = 0;
-    QString response, error;
+    QByteArray response;
+    QString error;
     if (!httpRequest("POST", baseOf(serverUrl) + "/api/sync/push", token, buildPushBody(rows), &status, &response, &error)) {
         result.error = error;
         return result;
@@ -224,19 +274,23 @@ SyncPushResult pushNotes(const QString &serverUrl, const QString &token, const Q
         result.error = QStringLiteral("sync sign-in expired - sign in again in Settings");
         return result;
     }
+    if (status == 429) {
+        result.error = QString::fromLatin1(kServerBusy);
+        return result;
+    }
     if (status < 200 || status > 299) {
         result.error = QStringLiteral("sync failed (HTTP %1)").arg(status);
         return result;
     }
     QString problem;
-    if (!pushConfirmed(response.toUtf8(), &problem)) {
+    if (!pushConfirmed(response, &problem)) {
         result.error = problem;
         return result;
     }
     result.ok = true;
     result.inserted = 0;
     result.duplicates = 0;
-    const QJsonDocument doc = QJsonDocument::fromJson(response.toUtf8());
+    const QJsonDocument doc = QJsonDocument::fromJson(response);
     result.inserted = doc.object().value("inserted").toInt(0);
     result.duplicates = doc.object().value("duplicates").toInt(0);
     if (result.inserted + result.duplicates != rows.size()) {
@@ -352,48 +406,24 @@ bool loginAndMintToken(const QString &serverUrl, const QString &username, const 
     return true;
 }
 
-bool redeemPairingCode(const QString &serverUrl, const QString &code, const QString &label,
-                       QString *tokenOut, QString *usernameOut, QString *error) {
-    if (!validServerUrl(serverUrl, error)) return false;
-    if (serverUrl.trimmed().isEmpty() || code.trimmed().isEmpty()) {
-        if (error) *error = QStringLiteral("Enter the web server address and one-time code.");
-        return false;
-    }
-    QJsonObject request;
-    request["code"] = code.trimmed();
-    request["label"] = label;
-    int status = 0;
-    QString response;
-    if (!httpRequest("POST", baseOf(serverUrl) + "/api/pair/redeem", QString(),
-                     QJsonDocument(request).toJson(QJsonDocument::Compact), &status, &response, error))
-        return false;
-    if (status < 200 || status > 299) {
-        if (error) *error = status == 401 ? QStringLiteral("That code is used, expired, or incorrect.")
-                                          : QStringLiteral("Could not connect with that code (HTTP %1).").arg(status);
-        return false;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(response.toUtf8());
-    const QString token = doc.object().value("token").toString();
-    const QString username = doc.object().value("username").toString();
-    if (!doc.isObject() || token.isEmpty() || username.isEmpty()) {
-        if (error) *error = QStringLiteral("The web server returned an incomplete connection response.");
-        return false;
-    }
-    if (tokenOut) *tokenOut = token;
-    if (usernameOut) *usernameOut = username;
-    return true;
-}
-
 bool requestPairingCode(const QString &serverUrl, QString *codeOut, QString *error) {
     SyncCredential credential;
     if (!resolveSyncCredential(serverUrl, &credential, error)) return false;
-    QString body;
+    QByteArray body;
     int status = 0;
     if (!httpRequest("POST", baseOf(serverUrl) + "/api/pair", credential.token, QByteArray(), &status, &body, error))
         return false;
-    const QString code = QJsonDocument::fromJson(body.toUtf8()).object().value("code").toString();
-    if (code.isEmpty()) {
-        if (error) *error = QStringLiteral("The server did not return a pairing code.");
+    if (status == 401) {
+        if (error) *error = QStringLiteral("This PC is no longer signed in. Sign in again on the Sync page.");
+        return false;
+    }
+    if (status == 429) {
+        if (error) *error = QStringLiteral("Too many codes were requested. Wait a minute and try again.");
+        return false;
+    }
+    const QString code = QJsonDocument::fromJson(body).object().value("code").toString();
+    if (status < 200 || status > 299 || code.isEmpty()) {
+        if (error) *error = QStringLiteral("The server did not return a sign-in code. Try again in a moment.");
         return false;
     }
     if (codeOut) *codeOut = code;
@@ -402,10 +432,10 @@ bool requestPairingCode(const QString &serverUrl, QString *codeOut, QString *err
 
 bool bindSyncAccount(const QString &serverUrl, const QString &token, const QString &expectedUsername, QString *error) {
     if (!validServerUrl(serverUrl, error)) return false;
-    QString body;
+    QByteArray body;
     int status = 0;
     if (!httpRequest("GET", baseOf(serverUrl) + "/api/me", token, QByteArray(), &status, &body, error)) return false;
-    const QString username = QJsonDocument::fromJson(body.toUtf8()).object().value("username").toString();
+    const QString username = QJsonDocument::fromJson(body).object().value("username").toString();
     if (status != 200 || username.isEmpty() || username != expectedUsername) {
         if (error) *error = QStringLiteral("Could not verify the sync account.");
         return false;
@@ -418,13 +448,19 @@ bool bindSyncAccount(const QString &serverUrl, const QString &token, const QStri
         if (error) *error = QStringLiteral("These notes are already linked to another sync account.");
         return false;
     }
+    // First link wins: notes made on other devices before this moment are not filed here.
+    if (store.syncState(kLinkedAt).isEmpty())
+        store.setSyncState(kLinkedAt, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    // A fresh sign-in sets up the account settings again (section 1).
+    store.setSyncState(kConfigRevision, QString());
+    store.setSyncState(kConfigPushBase, QString());
     return true;
 }
 
 bool revokeSyncDevice(const QString &serverUrl, const QString &token, QString *error) {
     if (!validServerUrl(serverUrl, error)) return false;
     int status = 0;
-    QString response;
+    QByteArray response;
     if (!httpRequest("DELETE", baseOf(serverUrl) + "/api/device/self", token, QByteArray(), &status, &response, error))
         return false;
     if (status != 204 && status != 200) {
@@ -507,7 +543,8 @@ SyncPullResult pullNotes(const QString &serverUrl, const QString &token, const Q
     const qlonglong after = validCursor && cursor >= 0 ? cursor : 0;
     QString url = baseOf(serverUrl) + "/api/sync/pull?limit=" + QString::number(limit) + "&cursor=" + QString::number(after);
     int status = 0;
-    QString response, error;
+    QByteArray response;
+    QString error;
     if (!httpRequest("GET", url, token, QByteArray(), &status, &response, &error)) {
         result.error = error;
         return result;
@@ -516,15 +553,19 @@ SyncPullResult pullNotes(const QString &serverUrl, const QString &token, const Q
         result.error = QStringLiteral("sync sign-in expired - sign in again in Settings");
         return result;
     }
+    if (status == 429) {
+        result.error = QString::fromLatin1(kServerBusy);
+        return result;
+    }
     if (status < 200 || status > 299) {
         result.error = QStringLiteral("sync failed (HTTP %1)").arg(status);
         return result;
     }
-    const QJsonDocument doc = QJsonDocument::fromJson(response.toUtf8());
+    const QJsonDocument doc = QJsonDocument::fromJson(response);
     const QJsonObject root = doc.object();
     bool validNext = false;
     const qlonglong next = root.value("next_cursor").toString().toLongLong(&validNext);
-    result.notes = parsePullNotes(response.toUtf8(), nullptr);
+    result.notes = parsePullNotes(response, nullptr);
     if (!doc.isObject() || !root.value("notes").isArray() || !validNext || next < after ||
         result.notes.size() != root.value("notes").toArray().size() || (!result.notes.isEmpty() && next == after)) {
         result.error = QStringLiteral("sync failed: invalid pull response");
@@ -533,6 +574,292 @@ SyncPullResult pullNotes(const QString &serverUrl, const QString &token, const Q
     result.watermark = QStringLiteral("id:") + QString::number(next);
     result.ok = true;
     return result;
+}
+
+const char kSettingsConflictMessage[] =
+    "Settings were changed on another device, so this device now uses those. Check your changes and make them again "
+    "if you still want them.";
+const char kConfigRevision[] = "config_revision";
+const char kConfigPushBase[] = "config_push_base";
+const char kLinkedAt[] = "linked_at";
+const char kApprovedFolders[] = "approved_folders";
+const char kServerBusy[] = "The server is busy. Sync will try again shortly.";
+
+QString folderKey(const QString &path) {
+    const QString trimmed = path.trimmed();
+    if (trimmed.isEmpty()) return QString();
+    for (const QString &segment : QDir::fromNativeSeparators(trimmed).split('/'))
+        if (segment.trimmed() == "..") return QString();
+    return QDir::cleanPath(QDir::fromNativeSeparators(resolveDir(trimmed))).toLower();
+}
+
+QStringList approvedFolders(Store &store) {
+    QStringList out;
+    for (const QJsonValue &v : QJsonDocument::fromJson(store.syncState(kApprovedFolders).toUtf8()).array())
+        if (!v.toString().isEmpty()) out.append(v.toString());
+    return out;
+}
+
+bool approveFolders(Store &store, const AppConfig &config) {
+    QStringList approved = approvedFolders(store);
+    for (const Connection &c : config.connections) {
+        if (c.type != "markdown" && c.type != "obsidian" && c.type != "logseq") continue;
+        const QString key = folderKey(c.path);
+        if (!key.isEmpty() && !approved.contains(key)) approved.append(key);
+    }
+    return store.setSyncState(kApprovedFolders,
+                              QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(approved)).toJson(QJsonDocument::Compact)));
+}
+
+bool mayFilePulled(const Connection &conn, const QStringList &approved) {
+    if (conn.type != "markdown" && conn.type != "obsidian" && conn.type != "logseq") return false;
+    const QString key = folderKey(conn.path);
+    return !key.isEmpty() && approved.contains(key);
+}
+
+namespace {
+
+bool readRevision(const QJsonObject &root, qint64 *out) {
+    const QJsonValue v = root.value("revision");
+    if (!v.isDouble()) return false;
+    const double d = v.toDouble(-1);
+    if (d < 0 || d != static_cast<double>(static_cast<qint64>(d))) return false;
+    *out = static_cast<qint64>(d);
+    return true;
+}
+
+AccountConfigReply replyError(int status) {
+    AccountConfigReply reply;
+    reply.kind = AccountConfigReply::Error;
+    if (status == 401) reply.error = QStringLiteral("sync sign-in expired - sign in again in Settings");
+    else if (status == 429) reply.error = QString::fromLatin1(kServerBusy);
+    else if (status == 400) reply.error = QStringLiteral("The server did not accept these settings. Check them and save again.");
+    else if (status == 413) reply.error = QStringLiteral("These settings are too large for the account.");
+    else reply.error = QStringLiteral("settings sync failed (HTTP %1)").arg(status);
+    return reply;
+}
+
+}  // namespace
+
+AccountConfigReply interpretAccountConfigGet(int status, const QByteArray &body) {
+    AccountConfigReply reply;
+    if (status == 204) { reply.kind = AccountConfigReply::Unchanged; return reply; }
+    if (status == 404 || status == 405) { reply.kind = AccountConfigReply::Unsupported; return reply; }
+    if (status != 200) return replyError(status);
+    const QJsonDocument doc = QJsonDocument::fromJson(body);
+    qint64 revision = 0;
+    if (!doc.isObject() || !readRevision(doc.object(), &revision) || !doc.object().value("yaml").isString()) {
+        reply.error = QStringLiteral("settings sync failed: the server answer was not readable");
+        return reply;
+    }
+    reply.kind = AccountConfigReply::Current;
+    reply.revision = revision;
+    reply.yaml = doc.object().value("yaml").toString().toUtf8();
+    return reply;
+}
+
+AccountConfigReply interpretAccountConfigPut(int status, const QByteArray &body) {
+    AccountConfigReply reply;
+    if (status == 404 || status == 405) { reply.kind = AccountConfigReply::Unsupported; return reply; }
+    if (status != 200 && status != 409) return replyError(status);
+    const QJsonDocument doc = QJsonDocument::fromJson(body);
+    qint64 revision = 0;
+    if (!doc.isObject() || !readRevision(doc.object(), &revision) ||
+        (status == 409 && !doc.object().value("yaml").isString())) {
+        reply.error = QStringLiteral("settings sync failed: the server answer was not readable");
+        return reply;
+    }
+    reply.kind = status == 200 ? AccountConfigReply::Saved : AccountConfigReply::Conflict;
+    reply.revision = revision;
+    if (status == 409) reply.yaml = doc.object().value("yaml").toString().toUtf8();
+    return reply;
+}
+
+QByteArray buildAccountConfigPut(qint64 baseRevision, const QByteArray &yaml) {
+    QJsonObject root;
+    root["base_revision"] = static_cast<double>(baseRevision);
+    root["yaml"] = QString::fromUtf8(yaml);
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+bool adoptAccountSettings(const QByteArray &serverYaml, bool *changed, QString *error) {
+    if (changed) *changed = false;
+    // An account that holds no sections yet has nothing to adopt.
+    if (serverYaml.trimmed().isEmpty()) return true;
+    AppConfig local;
+    if (!loadConfig(local, error)) return false;
+    AppConfig merged;
+    if (!adoptSharedSections(local, serverYaml, &merged, error)) return false;
+    if (sharedSectionsYaml(merged) == sharedSectionsYaml(local)) return true;
+    // saveConfig keeps the previous file as config.yaml.bak-qt and writes atomically.
+    if (!saveConfig(merged, error)) return false;
+    if (changed) *changed = true;
+    return true;
+}
+
+SettingsSyncOutcome syncAccountSettings(Store &store, const SyncHttp &http) {
+    SettingsSyncOutcome outcome;
+    const QString stored = store.syncState(kConfigRevision);
+    const QString pushBase = store.syncState(kConfigPushBase);
+    const QString path = QStringLiteral("/api/account/config");
+    int status = 0;
+    QByteArray body;
+    QString error;
+    // Folders this PC already had are approved before any account settings arrive.
+    if (store.syncState(kApprovedFolders).isEmpty()) {
+        AppConfig local;
+        QString why;
+        if (loadConfig(local, &why)) approveFolders(store, local);
+    }
+    auto fail = [&outcome](const QString &why) {
+        outcome.error = why;
+        return outcome;
+    };
+    auto adopt = [&](const AccountConfigReply &reply) -> bool {
+        bool changed = false;
+        QString why;
+        if (!adoptAccountSettings(reply.yaml, &changed, &why)) {
+            outcome.error = QStringLiteral("could not use the account settings: ") + why;
+            return false;
+        }
+        outcome.adopted = outcome.adopted || changed;
+        return store.setSyncState(kConfigRevision, QString::number(reply.revision)) &&
+               store.setSyncState(kConfigPushBase, QString());
+    };
+    // Sends this PC's shared sections on top of `base`; a 409 adopts the server's.
+    auto push = [&](qint64 base, bool tellConflict) -> bool {
+        AppConfig local;
+        QString why;
+        if (!loadConfig(local, &why)) { outcome.error = why; return false; }
+        if (!http("PUT", path, buildAccountConfigPut(base, sharedSectionsYaml(local)), &status, &body, &why)) {
+            outcome.error = why;
+            return false;
+        }
+        const AccountConfigReply reply = interpretAccountConfigPut(status, body);
+        switch (reply.kind) {
+        case AccountConfigReply::Saved:
+            return store.setSyncState(kConfigRevision, QString::number(reply.revision)) &&
+                   store.setSyncState(kConfigPushBase, QString());
+        case AccountConfigReply::Conflict:
+            if (!adopt(reply)) return false;
+            outcome.conflict = tellConflict;
+            return true;
+        case AccountConfigReply::Unsupported:
+            return true;
+        default:
+            outcome.error = reply.error;
+            return false;
+        }
+    };
+
+    if (!stored.isEmpty() && !pushBase.isEmpty()) {
+        bool valid = false;
+        const qint64 base = pushBase.toLongLong(&valid);
+        if (!push(valid && base >= 0 ? base : 0, true)) return outcome;
+        outcome.ok = true;
+        return outcome;
+    }
+    const QString query = stored.isEmpty() ? QString() : QStringLiteral("?known=") + stored;
+    if (!http("GET", path + query, QByteArray(), &status, &body, &error)) return fail(error);
+    const AccountConfigReply reply = interpretAccountConfigGet(status, body);
+    switch (reply.kind) {
+    case AccountConfigReply::Unchanged:
+    case AccountConfigReply::Unsupported:
+        break;
+    case AccountConfigReply::Current:
+        if (reply.revision == 0) {
+            // The account has no settings yet: this PC seeds it, unless it has nothing
+            // to share (an empty seed would wipe the next device that signs in).
+            AppConfig local;
+            QString why;
+            if (!loadConfig(local, &why)) return fail(why);
+            if (!sharedSectionsEmpty(local) && !push(0, false)) return outcome;
+        } else if (stored != QString::number(reply.revision) || stored.isEmpty()) {
+            if (!adopt(reply)) return outcome;
+        }
+        break;
+    default:
+        return fail(reply.error);
+    }
+    outcome.ok = true;
+    return outcome;
+}
+
+QStringList pulledNoteTargets(const AppConfig &config, const NoteRow &note, const QString &linkedAt,
+                              const QStringList &approved) {
+    const QDateTime linked = QDateTime::fromString(linkedAt, Qt::ISODateWithMs);
+    const QDateTime created = QDateTime::fromString(note.createdAt, Qt::ISODateWithMs);
+    // Unknown times never dump a backlog into the notes folders.
+    if (!linked.isValid() || !created.isValid() || created.toUTC() < linked.toUTC()) return {};
+    QStringList tags = extractTags(note.data);
+    for (const QString &t : note.tags.split(',', Qt::SkipEmptyParts))
+        if (!tags.contains(t.trimmed())) tags.append(t.trimmed());
+    QStringList targets;
+    for (const QString &name : resolveTargets(config, tags)) {
+        const Connection *conn = config.find(name);
+        if (conn && mayFilePulled(*conn, approved)) targets.append(name);
+    }
+    return targets;
+}
+
+QString attachmentPath(const NoteRow &note) {
+    const QString name = attachmentFileName(note.attachmentSha256, note.attachmentMime);
+    return name.isEmpty() ? QString() : attachmentsDir() + "/" + name;
+}
+
+QString audioStatus(const NoteRow &note) {
+    if (note.kind != "voice") return QString();
+    const QString path = attachmentPath(note);
+    if (!path.isEmpty() && QFile::exists(path)) return QStringLiteral("Audio downloaded");
+    if (!path.isEmpty() && note.attachmentAvailable) return QStringLiteral("Audio on server");
+    return QStringLiteral("Audio not uploaded yet");
+}
+
+bool downloadAttachment(const QString &serverUrl, const QString &token, const NoteRow &note, QString *error) {
+    const QString path = attachmentPath(note);
+    if (path.isEmpty()) {
+        if (error) *error = QStringLiteral("download failed: the recording has no valid id");
+        return false;
+    }
+    if (QFile::exists(path)) return true;
+    if (!QDir().mkpath(attachmentsDir())) {
+        if (error) *error = QStringLiteral("download failed: could not create the attachments folder");
+        return false;
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (error) *error = QStringLiteral("download failed: could not write the file");
+        return false;
+    }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    const qint64 limit = 50LL * 1024 * 1024;
+    int status = 0;
+    QByteArray body;
+    const bool ok = httpRequest("GET", baseOf(serverUrl) + "/api/attachments/" + note.attachmentSha256, token, QByteArray(),
+                                &status, &body, error,
+                                [&](const char *data, qint64 size) {
+                                    hash.addData(QByteArrayView(data, size));
+                                    return file.write(data, size) == size;
+                                },
+                                limit);
+    if (!ok) { file.cancelWriting(); return false; }
+    if (status != 200) {
+        file.cancelWriting();
+        if (error) *error = status == 404   ? QStringLiteral("download failed: the recording is not on the server yet")
+                            : status == 429 ? QString::fromLatin1(kServerBusy)
+                                            : QStringLiteral("download failed (HTTP %1)").arg(status);
+        return false;
+    }
+    if (QString::fromLatin1(hash.result().toHex()) != note.attachmentSha256.toLower()) {
+        file.cancelWriting();
+        if (error) *error = QStringLiteral("download failed: the file did not match its checksum");
+        return false;
+    }
+    if (!file.commit()) {
+        if (error) *error = QStringLiteral("download failed: could not save the file");
+        return false;
+    }
+    return true;
 }
 
 namespace {
@@ -566,11 +893,23 @@ SyncResult runPass() {
         result.skipped = true;
         return result;
     }
+    // Account settings first, so pulled notes below use the current routing. A
+    // settings problem is reported but never holds back the notes themselves.
+    const SettingsSyncOutcome settings = syncAccountSettings(
+        store, [&](const QString &method, const QString &path, const QByteArray &body, int *status, QByteArray *response,
+                   QString *why) { return httpRequest(method, baseOf(serverUrl) + path, token, body, status, response, why); });
+    result.settingsAdopted = settings.adopted;
+    result.settingsConflict = settings.conflict;
+    if (settings.adopted) {
+        AppConfig fresh;
+        if (loadConfig(fresh, &error)) config = fresh;
+    }
     // Push this device's finished text notes first, oldest first.
     const QList<NoteRow> unsynced = store.unsynced(200);
     if (!unsynced.isEmpty()) {
         const SyncPushResult pushed = pushNotes(serverUrl, token, unsynced);
         if (!pushed.ok) {
+            if (pushed.error == QLatin1String(kServerBusy)) { result.skipped = true; return result; }
             result.error = pushed.error;
             return result;
         }
@@ -582,17 +921,42 @@ SyncResult runPass() {
             return result;
         }
     }
+    // PCs linked before link times were recorded start filing from now on.
+    QString linkedAt = store.syncState(kLinkedAt);
+    if (linkedAt.isEmpty()) {
+        linkedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+        if (!store.setSyncState(kLinkedAt, linkedAt)) {
+            result.error = QStringLiteral("sync could not record when this PC was linked");
+            return result;
+        }
+    }
+    const QStringList approved = approvedFolders(store);
     // Then pull everything newer than the watermark, oldest first.
     QString watermark = store.syncWatermark();
     for (int page = 0; page < 20; ++page) {
         SyncPullResult pulled = pullNotes(serverUrl, token, watermark, 200);
         if (!pulled.ok) {
+            if (pulled.error == QLatin1String(kServerBusy)) {
+                // Keep what was filed so far; the next pass continues from here.
+                store.setSyncWatermark(watermark);
+                result.skipped = true;
+                return result;
+            }
             result.error = pulled.error;
             return result;
         }
         for (const NoteRow &n : pulled.notes) {
+            NoteRow row = n;
+            const QStringList targets = pulledNoteTargets(config, n, linkedAt, approved);
+            row.targets = targets.join(',');
+            row.processed = targets.isEmpty();
+            // Fetch the recording before filing, so delivery can copy it next to the note.
+            if (config.downloadAudio && row.kind == "voice" && row.attachmentAvailable) {
+                QString ignored;  // retried on the next pass; the note itself must not wait
+                downloadAttachment(serverUrl, token, row, &ignored);
+            }
             QString why;
-            if (!store.insertPulled(n.createdAt, n.data, n.tags, n.uuid, &why)) {
+            if (!store.insertPulled(row, &why)) {
                 result.error = why.isEmpty() ? QStringLiteral("sync could not file a pulled note") : why;
                 return result;
             }
@@ -603,6 +967,22 @@ SyncResult runPass() {
     }
     if (!store.setSyncWatermark(watermark)) {
         result.error = QStringLiteral("sync finished but the watermark could not be saved");
+        return result;
+    }
+    // Recordings of earlier notes, a few per pass (e.g. right after the setting is turned on).
+    if (config.downloadAudio) {
+        int fetched = 0;
+        for (const NoteRow &row : store.serverAudio(200)) {
+            if (fetched >= 10) break;
+            const QString path = attachmentPath(row);
+            if (path.isEmpty() || QFile::exists(path)) continue;
+            QString ignored;
+            downloadAttachment(serverUrl, token, row, &ignored);
+            ++fetched;
+        }
+    }
+    if (!settings.ok && settings.error != QLatin1String(kServerBusy)) {
+        result.error = settings.error;
         return result;
     }
     result.ok = true;

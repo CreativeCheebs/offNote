@@ -1,33 +1,15 @@
 #pragma once
-#include <QByteArray>
 #include <QString>
 
-#include "config.h"
-
-// QR phone login: the desktop Settings window shows a QR code encoding the
-// whole config (connections, routing, shortcuts) so the Android app can scan
-// it in Settings instead of pasting YAML by hand. The payload is
-// "OFFNOTE1:" followed by base64(config.yaml); the phone strips the prefix,
-// decodes, and parses it with its normal YAML config reader, so the format
-// stays compatible by construction.
+// Phone sign-in QR (docs/ACCOUNT-SYNC-V2.md section 2). The QR carries only the
+// server address and a single-use 10-minute pairing code, so its size never grows:
+//   offnote://signin?server=<percent-encoded base URL>&code=<code>
+// The phone redeems the code for its own device token, then pulls the account
+// settings. No connections, tokens or keys ever ride in the QR.
 namespace qrlogin {
 
-extern const char kPrefix[];  // "OFFNOTE1:"
-extern const char kPrefix2[];  // "OFFNOTE2:" + base64({"url","code","yaml"})
-extern const int kMaxPayloadChars;  // largest payload text that still scans reliably (fits QR version 40-M)
-
-// The config as the phone receives it: absolute desktop folder paths of markdown, obsidian
-// and logseq connections are left out (the phone falls back to its own "notes" folder).
-// Keys this client does not know, such as Android's transcription: block, are included -
-// except the transcription api_key, which is stripped so a photographed QR cannot spend it.
-AppConfig phoneConfig(const AppConfig &config);
-// Drops just the api_key line from a raw transcription block, keeping the endpoint/model.
-QByteArray stripTranscriptionKey(const QByteArray &extra);
-QString buildPayload(const AppConfig &config);
-QString buildPayloadV2(const QString &serverUrl, const QString &pairingCode, const AppConfig &config);
-
-// Splits a scanned payload back into its YAML bytes. Returns false (with a
-// short ASCII reason) when the prefix is missing or the base64 is bad.
-bool splitPayload(const QString &text, QByteArray *yamlOut, QString *error);
+// Trailing slashes are dropped from the server URL; both values are percent-encoded the
+// way JavaScript's encodeURIComponent does (the web Settings page makes the same link).
+QString buildSigninUri(const QString &serverUrl, const QString &pairingCode);
 
 }  // namespace qrlogin

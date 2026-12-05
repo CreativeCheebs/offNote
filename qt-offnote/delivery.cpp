@@ -2,10 +2,12 @@
 
 #include "router.h"
 #include "store.h"
+#include "sync.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -195,6 +197,46 @@ bool writeToConnection(const Connection &conn, const QString &text, QString *err
     return false;
 }
 
+QString pulledNoteText(const NoteRow &row, const QString &copiedName) {
+    if (row.kind != "voice" && row.kind != "ink") return row.data;
+    const bool voice = row.kind == "voice";
+    QString text = row.data.trimmed().isEmpty() ? (voice ? QStringLiteral("Voice note") : QStringLiteral("Drawing")) : row.data;
+    if (!copiedName.isEmpty()) return text + (voice ? " (audio: " : " (drawing: ") + copiedName + ")";
+    if (!voice) return text + " (drawing on server)";
+    return text + (row.attachmentAvailable ? " (audio on server)" : " (audio not uploaded yet)");
+}
+
+QString attachmentCopyName(const QString &createdAtIso, const QString &sourcePath) {
+    QDateTime when = QDateTime::fromString(createdAtIso, Qt::ISODateWithMs);
+    when = when.isValid() ? when.toLocalTime() : QDateTime::currentDateTime();
+    const QString ext = QFileInfo(sourcePath).suffix();
+    return "offnote-" + when.toString("yyyy-MM-dd-HHmmss") + "." + (ext.isEmpty() ? QStringLiteral("bin") : ext);
+}
+
+namespace {
+
+// A pulled voice note: copy its downloaded recording into the connection's folder (once),
+// then file the transcript with a pointer to it.
+bool deliverPulled(const Connection &conn, const NoteRow &row, QString *error) {
+    QString copied;
+    const QString source = attachmentPath(row);
+    if (row.kind == "voice" && !source.isEmpty() && QFile::exists(source)) {
+        const QString dir = resolveDir(conn.path);
+        const QString name = attachmentCopyName(row.createdAt, source);
+        if (!QDir().mkpath(dir)) { *error = QStringLiteral("failed to create dir ") + dir; return false; }
+        const QString target = dir + "/" + name;
+        if (!QFile::exists(target) && !QFile::copy(source, target)) {
+            *error = QStringLiteral("could not copy the recording into ") + dir;
+            return false;
+        }
+        copied = name;
+    }
+    return writeToConnection(conn, pulledNoteText(row, copied), error, QDateTime::fromString(row.createdAt, Qt::ISODate),
+                             noteClientId(row.createdAt, row.id));
+}
+
+}  // namespace
+
 RetryResult retryPending() {
     static std::atomic<bool> running{false};
     RetryResult result;
@@ -209,6 +251,7 @@ RetryResult retryPending() {
     // A database from a newer Offnote cannot record deliveries, so sending would repeat forever.
     if (!store.readOnlyReason().isEmpty()) { result.error = store.readOnlyReason(); return result; }
 
+    const QStringList approved = approvedFolders(store);
     for (const NoteRow &row : store.pending()) {
         QStringList targets;
         for (const QString &t : row.targets.split(',')) {
@@ -231,13 +274,33 @@ RetryResult retryPending() {
             }
         }
 
+        const bool pulled = row.source == "sync";
+        if (pulled) {
+            // Notes from other devices reach AFFiNE through the device that captured them
+            // only, and are filed only into folders this PC's user approved.
+            QStringList local;
+            for (const QString &name : targets) {
+                const Connection *conn = config.find(name);
+                if (!conn || mayFilePulled(*conn, approved)) local << name;
+            }
+            if (local.isEmpty()) {
+                if (!store.markProcessed(row.id, QDateTime::currentDateTimeUtc().toString(Qt::ISODate))) {
+                    result.error = "could not record a delivery in the outbox; stopped retrying";
+                    break;
+                }
+                continue;
+            }
+            targets = local;
+        }
+
         QStringList remaining, errors;
         for (const QString &name : targets) {
             QString why;
             const Connection *conn = config.find(name);
-            const bool ok = conn ? writeToConnection(*conn, row.data, &why, QDateTime::fromString(row.createdAt, Qt::ISODate),
-                                                          noteClientId(row.createdAt, row.id))
-                                 : (why = QStringLiteral("routing points to connection '%1' which is not defined").arg(name), false);
+            const bool ok = !conn ? (why = QStringLiteral("routing points to connection '%1' which is not defined").arg(name), false)
+                          : pulled ? deliverPulled(*conn, row, &why)
+                                   : writeToConnection(*conn, row.data, &why, QDateTime::fromString(row.createdAt, Qt::ISODate),
+                                                       noteClientId(row.createdAt, row.id));
             if (!ok) {
                 remaining << name;
                 errors << name + ": " + why;

@@ -337,7 +337,7 @@ int main(int argc, char **argv) {
     auto updateTray = [&] {
         tray.setToolTip(pendingCount > 0 ? QStringLiteral("Offnote - %1 note(s) waiting to be delivered").arg(pendingCount)
                                          : QStringLiteral("Offnote"));
-        if (outboxAction) outboxAction->setText(pendingCount > 0 ? QStringLiteral("Outbox (%1 waiting)").arg(pendingCount) : QStringLiteral("Outbox"));
+        if (outboxAction) outboxAction->setText(pendingCount > 0 ? QStringLiteral("Delivery log (%1 waiting)").arg(pendingCount) : QStringLiteral("Delivery log"));
         if (retryAction) retryAction->setVisible(failedCount > 0);
     };
 
@@ -400,7 +400,14 @@ int main(int argc, char **argv) {
         if (settings) settings->refreshOutbox();
     };
     sync.onFinished = [&](const SyncResult &result) {
+        if (result.settingsAdopted) {
+            // config.yaml now holds the account's shared settings: apply them and file
+            // anything waiting with the new routing.
+            applyConfig();
+            delivery.kick();
+        }
         if (!settings || result.skipped) return;
+        settings->accountSettingsSynced(result.settingsAdopted, result.settingsConflict);
         if (result.ok) settings->showSyncMessage("Last sync completed.", true);
         else settings->showSyncMessage(result.error, false);
     };
@@ -412,10 +419,10 @@ int main(int argc, char **argv) {
     };
 
     menu.addAction("New note", &window, &CaptureWindow::openNote);
-    outboxAction = menu.addAction("Outbox");
+    outboxAction = menu.addAction("Delivery log");
     QObject::connect(outboxAction, &QAction::triggered, [&] { openSettings(SettingsWindow::Outbox); });
     QObject::connect(menu.addAction("Settings..."), &QAction::triggered, [&] { openSettings(SettingsWindow::Connections); });
-    QObject::connect(menu.addAction("Connect web account..."), &QAction::triggered, [&] { openSettings(SettingsWindow::Sync); });
+    QObject::connect(menu.addAction("Sign in to your account..."), &QAction::triggered, [&] { openSettings(SettingsWindow::Sync); });
     retryAction = menu.addAction("Retry pending now");
     QObject::connect(retryAction, &QAction::triggered, [&] { delivery.kick(); });
     QObject::connect(menu.addAction("Reload config"), &QAction::triggered, [&] {

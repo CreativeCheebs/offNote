@@ -109,7 +109,13 @@ QList<MigrationStep> storeMigrations() {
             {2, {"ALTER TABLE notes ADD COLUMN uuid TEXT",
                  "ALTER TABLE notes ADD COLUMN synced INTEGER NOT NULL DEFAULT 0",
                  "CREATE UNIQUE INDEX IF NOT EXISTS index_notes_uuid ON notes(uuid)",
-                 "CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"}}};
+                 "CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"}},
+            // Voice and drawing notes pulled from the account; existing rows become text notes.
+            {3, {"ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
+                 "ALTER TABLE notes ADD COLUMN attachment_sha256 TEXT",
+                 "ALTER TABLE notes ADD COLUMN attachment_mime TEXT",
+                 "ALTER TABLE notes ADD COLUMN attachment_size INTEGER",
+                 "ALTER TABLE notes ADD COLUMN attachment_available INTEGER NOT NULL DEFAULT 0"}}};
 }
 
 // Gives every pre-sync row a random UUID so the whole history uploads once.
@@ -168,7 +174,8 @@ bool Store::open(const QString &path, const QList<MigrationStep> &steps, QString
         if (sqlite3_prepare_v2(db, "PRAGMA table_info(notes)", -1, &stmt, nullptr) == SQLITE_OK) {
             while (sqlite3_step(stmt) == SQLITE_ROW) {
                 const QString name = QString::fromUtf8(reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1)));
-                if (name == "uuid") { syncCols = true; break; }
+                if (name == "uuid") syncCols = true;
+                if (name == "kind") attachCols = true;
             }
         }
         sqlite3_finalize(stmt);
@@ -190,6 +197,7 @@ bool Store::open(const QString &path, const QList<MigrationStep> &steps, QString
     if (blocked.isEmpty() && current >= 2 && !backfillUuids(db)) return fail(lastError(db));
     // Recompute after migrating: the table may have gained the columns above.
     if (blocked.isEmpty() && current >= 2) syncCols = true;
+    if (blocked.isEmpty() && current >= 3) attachCols = true;
     return true;
 }
 
@@ -229,24 +237,46 @@ QList<NoteRow> Store::query(const char *sql, int limit) {
             r.uuid = text(stmt, 8);
             r.synced = sqlite3_column_int(stmt, 9) != 0;
         }
+        if (sqlite3_column_count(stmt) > 14) {
+            const QString kind = text(stmt, 10);
+            r.kind = kind.isEmpty() ? QStringLiteral("text") : kind;
+            r.attachmentSha256 = text(stmt, 11);
+            r.attachmentMime = text(stmt, 12);
+            r.attachmentSize = sqlite3_column_int64(stmt, 13);
+            r.attachmentAvailable = sqlite3_column_int(stmt, 14) != 0;
+        }
         rows.append(r);
     }
     sqlite3_finalize(stmt);
     return rows;
 }
 
+// Older files (and a newer app's database opened read-only) may lack the
+// sync or attachment columns, so only the ones that exist are selected.
+QByteArray Store::columns() const {
+    QByteArray cols = "id,created_at,data,tags,targets,processed,error,source";
+    if (syncCols) cols += ",uuid,synced";
+    if (syncCols && attachCols) cols += ",kind,attachment_sha256,attachment_mime,attachment_size,attachment_available";
+    return cols;
+}
+
 QList<NoteRow> Store::pending() {
-    return query("SELECT id,created_at,data,tags,targets,processed,error,source FROM notes WHERE processed = 0 ORDER BY id", 0);
+    const QByteArray sql = "SELECT " + columns() + " FROM notes WHERE processed = 0 ORDER BY id";
+    return query(sql.constData(), 0);
+}
+
+QList<NoteRow> Store::serverAudio(int limit) {
+    if (!attachCols) return {};
+    const QByteArray sql = "SELECT " + columns() +
+                           " FROM notes WHERE kind = 'voice' AND attachment_available = 1 AND attachment_sha256 IS NOT NULL"
+                           " AND attachment_sha256 <> '' ORDER BY id DESC LIMIT ?1";
+    return query(sql.constData(), limit > 0 ? limit : 50);
 }
 
 QList<NoteRow> Store::recent(int limit) {
     // A limit of 0 or less means all rows; kept explicit so callers never
-    // depend on what an unbound LIMIT parameter does. Older files (and a
-    // newer app's database opened read-only) may lack the sync columns.
-    const char *cols = syncCols
-        ? "id,created_at,data,tags,targets,processed,error,source,uuid,synced"
-        : "id,created_at,data,tags,targets,processed,error,source";
-    const QByteArray ordered = QByteArray("SELECT ") + cols + " FROM notes ORDER BY id DESC";
+    // depend on what an unbound LIMIT parameter does.
+    const QByteArray ordered = "SELECT " + columns() + " FROM notes ORDER BY id DESC";
     if (limit <= 0)
         return query(ordered.constData(), 0);
     return query((ordered + " LIMIT ?1").constData(), limit);
@@ -366,7 +396,43 @@ bool Store::updateTargets(qint64 id, const QString &targets) {
 }
 
 bool Store::insertPulled(const QString &createdAt, const QString &data, const QString &tags, const QString &uuid, QString *error) {
-    return write("INSERT OR IGNORE INTO notes (created_at,data,tags,targets,processed,source,uuid,synced) "
-                 "VALUES (?1,?2,?3,?4,1,?5,?6,1)",
-                 {createdAt, data, tags, QString(), QStringLiteral("sync"), uuid}, error);
+    NoteRow note;
+    note.createdAt = createdAt;
+    note.data = data;
+    note.tags = tags;
+    note.uuid = uuid;
+    note.processed = true;
+    return insertPulled(note, error);
+}
+
+bool Store::insertPulled(const NoteRow &note, QString *error) {
+    const QString kind = note.kind.isEmpty() ? QStringLiteral("text") : note.kind;
+    const bool hasFile = !note.attachmentSha256.isEmpty();
+    return write("INSERT INTO notes (created_at,data,tags,targets,processed,source,uuid,synced,"
+                 "kind,attachment_sha256,attachment_mime,attachment_size,attachment_available) "
+                 "VALUES (?1,?2,?3,?4,?5,'sync',?6,1,?7,NULLIF(?8,''),NULLIF(?9,''),NULLIF(?10,''),?11) "
+                 "ON CONFLICT(uuid) DO UPDATE SET attachment_available = excluded.attachment_available "
+                 "WHERE notes.source = 'sync'",
+                 {note.createdAt, note.data, note.tags, note.processed ? QString() : note.targets,
+                  note.processed ? QStringLiteral("1") : QStringLiteral("0"), note.uuid, kind, note.attachmentSha256,
+                  hasFile ? note.attachmentMime : QString(), hasFile ? QString::number(note.attachmentSize) : QString(),
+                  hasFile && note.attachmentAvailable ? QStringLiteral("1") : QStringLiteral("0")},
+                 error);
+}
+
+QString Store::syncState(const QString &key) {
+    sqlite3_stmt *stmt = nullptr;
+    QString value;
+    const QByteArray k = key.toUtf8();
+    if (sqlite3_prepare_v2(db, "SELECT value FROM sync_state WHERE key = ?1", -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, k.constData(), k.size(), SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) == SQLITE_ROW) value = text(stmt, 0);
+    }
+    sqlite3_finalize(stmt);
+    return value;
+}
+
+bool Store::setSyncState(const QString &key, const QString &value) {
+    return write("INSERT INTO sync_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 {key, value});
 }

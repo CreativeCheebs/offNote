@@ -14,6 +14,7 @@
 #include "../qr/qrcodegen.hpp"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -23,6 +24,8 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimeZone>
+#include <QUrl>
+#include <QUrlQuery>
 #include <cstdio>
 #include <sqlite3.h>
 
@@ -216,40 +219,6 @@ static void testRetry(const QString &sidecar) {
     CHECK(slurp(savedFile).contains(("- " + saved.toString("HH:mm:ss") + " plain note").toUtf8()));
 }
 
-static void testQrLogin() {
-    AppConfig c;
-    c.toggleNote = "Alt+Space";
-    c.saveNote = "Alt+Enter";
-    c.defaultConnection = "cloud";
-    c.connections = {{"personal", "markdown", "notes", {}, {}, {}},
-                     {"cloud", "affine", {}, "https://sidecar.example.ts.net:8787", "s3cret", "c1"}};
-    c.tagRoutes = {{"work", "cloud"}};
-    CHECK(validateConfig(c).isEmpty());
-
-    const QString payload = qrlogin::buildPayload(c);
-    CHECK(payload.startsWith("OFFNOTE1:"));
-    CHECK(payload.size() <= qrlogin::kMaxPayloadChars);
-    CHECK(payload.toLatin1().size() == payload.size());  // base64: plain ASCII only
-
-    QByteArray yaml;
-    QString err;
-    CHECK(qrlogin::splitPayload(payload, &yaml, &err));
-    AppConfig back;
-    CHECK(parseConfig(yaml, back, &err));
-    CHECK(back.defaultConnection == "cloud");
-    CHECK(back.connections.size() == 2 && back.connections[1].sidecarToken == "s3cret");
-    CHECK(back.tagRoutes.size() == 1 && back.tagRoutes[0].tag == "work");
-
-    CHECK(!qrlogin::splitPayload("OFFNOTE2:abcd", nullptr, &err));  // wrong prefix
-    CHECK(!qrlogin::splitPayload("hello world", nullptr, &err));  // not a login code
-    CHECK(!qrlogin::splitPayload("OFFNOTE1:%%%", nullptr, &err));  // bad base64
-
-    // The payload must really encode as a QR matrix (finder corner is dark).
-    const qrcodegen::QrCode qr =
-        qrcodegen::QrCode::encodeText(payload.toUtf8().constData(), qrcodegen::QrCode::Ecc::MEDIUM);
-    CHECK(qr.getSize() >= 21 && qr.getModule(0, 0));
-}
-
 static const char kAndroidShapedConfig[] =
     "version: 1\n"
     "shortcuts:\n"
@@ -437,6 +406,8 @@ static void makeFixtureDb(const QString &path, int userVersion) {
 static void testStoreMigrations() {
     QTemporaryDir dir;
     QString err;
+    const int latestVersion = storeMigrations().last().version;
+    CHECK(latestVersion == 3);
 
     // A pre-versioning database migrates to the newest version. Rows and
     // delivery state stay identical; the DDL line gains the new columns
@@ -454,14 +425,21 @@ static void testStoreMigrations() {
     }
     CHECK(dumpRowsOnly(dumpDb(legacy)) == dumpRowsOnly(before));
     CHECK(dumpDb(legacy).contains("uuid TEXT"));
-    CHECK(dbUserVersion(legacy) == 2);
+    CHECK(dumpDb(legacy).contains("kind TEXT NOT NULL DEFAULT 'text'"));
+    CHECK(dbUserVersion(legacy) == latestVersion);
+    {
+        // Rows from before version 3 read as plain text notes without attachments.
+        Store s;
+        CHECK(s.open(legacy, &err));
+        for (const NoteRow &r : s.recent(0)) CHECK(r.kind == "text" && r.attachmentSha256.isEmpty() && !r.attachmentAvailable);
+    }
     CHECK(!QFile::exists(legacy + ".bak-v0"));  // baseline itself needs no copy
     CHECK(dbUserVersion(legacy + ".bak-v1") == 1 && dumpDb(legacy + ".bak-v1") == before);
     {
         Store s;  // opening again is a no-op
         CHECK(s.open(legacy, &err));
     }
-    CHECK(dumpRowsOnly(dumpDb(legacy)) == dumpRowsOnly(before) && dbUserVersion(legacy) == 2);
+    CHECK(dumpRowsOnly(dumpDb(legacy)) == dumpRowsOnly(before) && dbUserVersion(legacy) == latestVersion);
 
     // A new database is created with the original DDL, then migrated.
     const QString fresh = dir.filePath("fresh.db");
@@ -470,30 +448,31 @@ static void testStoreMigrations() {
         CHECK(s.open(fresh, &err));
         CHECK(s.insert("2026-01-01T00:00:00Z", "hello", "", "personal", "qt", &err));
     }
-    CHECK(dbUserVersion(fresh) == 2);
+    CHECK(dbUserVersion(fresh) == latestVersion);
     CHECK(dumpDb(fresh).startsWith("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,"));
     CHECK(dumpDb(fresh).contains("uuid TEXT"));
 
     // A later step backs the database up first, then runs in its own transaction.
     QList<MigrationStep> steps = storeMigrations();
-    steps.append({3, {"ALTER TABLE notes ADD COLUMN test_only TEXT"}});
+    steps.append({latestVersion + 1, {"ALTER TABLE notes ADD COLUMN test_only TEXT"}});
     {
         Store s;
         CHECK(s.open(legacy, steps, &err));
     }
-    CHECK(dbUserVersion(legacy) == 3);
-    CHECK(QFile::exists(legacy + ".bak-v2"));
-    CHECK(dbUserVersion(legacy + ".bak-v2") == 2);
+    CHECK(dbUserVersion(legacy) == latestVersion + 1);
+    const QString lastBackup = legacy + QStringLiteral(".bak-v%1").arg(latestVersion);
+    CHECK(QFile::exists(lastBackup));
+    CHECK(dbUserVersion(lastBackup) == latestVersion);
     // A failing step changes nothing and reports an error.
     const QString failing = dir.filePath("failing.db");
     makeFixtureDb(failing, 0);
     steps = storeMigrations();
-    steps.append({3, {"ALTER TABLE notes ADD COLUMN x TEXT", "THIS IS NOT SQL"}});
+    steps.append({latestVersion + 1, {"ALTER TABLE notes ADD COLUMN x TEXT", "THIS IS NOT SQL"}});
     {
         Store s;
         CHECK(!s.open(failing, steps, &err) && !err.isEmpty());
     }
-    CHECK(dbUserVersion(failing) == 2 && dumpRowsOnly(dumpDb(failing)) == dumpRowsOnly(before));
+    CHECK(dbUserVersion(failing) == latestVersion && dumpRowsOnly(dumpDb(failing)) == dumpRowsOnly(before));
 
     // A database from a newer Offnote: opened read-only, every write refused, file untouched.
     const QString newer = dir.filePath("newer.db");
@@ -601,27 +580,6 @@ static void testGoldenVectors() {
     }
 }
 
-static void testQrPayloadPaths() {
-    AppConfig c;
-    QString err;
-    CHECK(parseConfig(kAndroidShapedConfig, c, &err));
-    c.connections.append({"vault", "obsidian", "C:/Users/me/Vault", {}, {}, {}});
-    c.connections.append({"unc", "logseq", "\\\\server\\share\\graph", {}, {}, {}});
-    QByteArray yaml;
-    CHECK(qrlogin::splitPayload(qrlogin::buildPayload(c), &yaml, &err));
-    CHECK(!yaml.contains("Users/me") && !yaml.contains("server"));
-    AppConfig back;
-    CHECK(parseConfig(yaml, back, &err));
-    CHECK(back.connections.size() == 5);
-    if (back.connections.size() == 5) {
-        CHECK(back.connections[0].path == "notes");  // relative paths mean the phone's own folder
-        CHECK(back.connections[3].path.isEmpty() && back.connections[4].path.isEmpty());
-    }
-    CHECK(yaml.contains("transcription:") && yaml.contains("https://stt.example.com/v1"));
-    CHECK(!yaml.contains("0123"));  // the billable key never rides in a photographed QR
-    CHECK(c.connections[3].path == "C:/Users/me/Vault");  // the desktop config itself is unchanged
-}
-
 static void testOutboxPaging() {
     QTemporaryDir dir;
     QString err;
@@ -656,7 +614,7 @@ static void testSyncStore() {
     {
         Store s;
         CHECK(s.open(legacy, &err));
-        CHECK(dbUserVersion(legacy) == 2);
+        CHECK(dbUserVersion(legacy) == storeMigrations().last().version);
         const QList<NoteRow> rows = s.recent(0);
         CHECK(rows.size() == 4);
         QSet<QString> uuids;
@@ -740,31 +698,407 @@ static void testSyncPayloads() {
     CHECK(watermark == "2026-01-02T00:00:00Z");
 }
 
-static void testQrV2() {
-    // v2 envelope carries url + single-use code + yaml.
-    const QByteArray yaml = "connections: []\nrouting:\n  tags: {}\n  default: \"\"\n";
-    AppConfig cfg;
+// Phone sign-in QR: server address and one-time code only, both percent-encoded.
+static void testSigninQr() {
+    const QString uri = qrlogin::buildSigninUri("http://192.168.1.20:8091/offnote/", "abc DEF+1&x");
+    CHECK(uri == "offnote://signin?server=http%3A%2F%2F192.168.1.20%3A8091%2Foffnote&code=abc%20DEF%2B1%26x");
+    const QUrl parsed(uri);
+    CHECK(parsed.scheme() == "offnote" && parsed.host() == "signin");
+    const QUrlQuery query(parsed);
+    CHECK(query.queryItemValue("server", QUrl::FullyDecoded) == "http://192.168.1.20:8091/offnote");
+    CHECK(query.queryItemValue("code", QUrl::FullyDecoded) == "abc DEF+1&x");
+    CHECK(qrlogin::buildSigninUri("http://h/a!b*c'(d)", "x") == "offnote://signin?server=http%3A%2F%2Fh%2Fa!b*c'(d)&code=x");
+    CHECK(qrlogin::buildSigninUri(" https://notes.example.org ", "K7Q2X9") ==
+          "offnote://signin?server=https%3A%2F%2Fnotes.example.org&code=K7Q2X9");
+    // Small, so the QR stays easy to scan, and it really encodes (finder corner is dark).
+    const qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText(uri.toUtf8().constData(), qrcodegen::QrCode::Ecc::MEDIUM);
+    CHECK(qr.getSize() >= 21 && qr.getSize() <= 41 && qr.getModule(0, 0));
+}
+
+static const char kAccountSections[] =
+    "connections:\n"
+    "  - name: phone\n"
+    "    type: markdown\n"
+    "    path: notes\n"
+    "routing:\n"
+    "  tags:\n"
+    "    idea: phone\n"
+    "  default: phone\n"
+    "transcription:\n"
+    "  base_url: \"https://stt.other.example\"\n"
+    "  api_key: \"NEW-KEY\"\n";
+
+// Section 1: only connections / routing / transcription are shared; everything else stays.
+static void testSharedSettings() {
+    AppConfig local;
     QString err;
-    CHECK(parseConfig(yaml, cfg, &err));
-    const QString payload = qrlogin::buildPayloadV2("http://192.168.0.8:8091", "abcdef123456", cfg);
-    CHECK(payload.startsWith("OFFNOTE2:"));
-    const QByteArray decoded = QByteArray::fromBase64(payload.mid(9).toLatin1());
-    const QJsonDocument doc = QJsonDocument::fromJson(decoded);
-    CHECK(doc.isObject());
-    CHECK(doc.object().value("url").toString() == "http://192.168.0.8:8091");
-    CHECK(doc.object().value("code").toString() == "abcdef123456");
-    CHECK(doc.object().value("yaml").toString().contains("connections:"));
-    CHECK(payload.size() <= qrlogin::kMaxPayloadChars);
-    // The transcription key never rides in a QR payload; endpoint and model do.
-    AppConfig withKey;
-    CHECK(parseConfig("transcription:\n  base_url: \"https://stt.example.com\"\n  api_key: \"K-SECRET\"\n  model: \"whisper-1\"\n",
-                      withKey, &err));
-    const QString v1 = qrlogin::buildPayload(withKey);
-    const QByteArray y1 = QByteArray::fromBase64(v1.mid(9).toLatin1());
-    CHECK(!y1.contains("K-SECRET") && y1.contains("https://stt.example.com") && y1.contains("whisper-1"));
-    const QString v2 = qrlogin::buildPayloadV2("http://h", "c", withKey);
-    const QByteArray y2 = QJsonDocument::fromJson(QByteArray::fromBase64(v2.mid(9).toLatin1())).object().value("yaml").toString().toUtf8();
-    CHECK(!y2.contains("K-SECRET"));
+    CHECK(parseConfig(kAndroidShapedConfig, local, &err));
+    local.serverUrl = "http://hub.example.ts.net:8091";
+    local.downloadAudio = true;
+    local.syncExtra = "keep_me: \"1\"\n";
+
+    const QByteArray shared = sharedSectionsYaml(local);
+    CHECK(shared.contains("connections:") && shared.contains("routing:") && shared.contains("transcription:"));
+    CHECK(shared.contains("s3cret") && shared.contains("0123"));  // owner decision: tokens and keys sync
+    CHECK(!shared.contains("shortcuts") && !shared.contains("server_url") && !shared.contains("future_section") &&
+          !shared.contains("version") && !shared.contains("download_audio"));
+
+    AppConfig merged;
+    CHECK(adoptSharedSections(local, kAccountSections, &merged, &err));
+    CHECK(merged.connections.size() == 1 && merged.connections[0].name == "phone");
+    CHECK(merged.defaultConnection == "phone" && merged.tagRoutes.size() == 1 && merged.tagRoutes[0].tag == "idea");
+    CHECK(merged.routingExtra.isEmpty());  // routing came from the account as a whole
+    CHECK(merged.extra.contains("NEW-KEY") && !merged.extra.contains("0123"));
+    // Device-local keys are kept.
+    CHECK(merged.extra.contains("future_section") && merged.extra.contains("flag"));
+    CHECK(merged.toggleNote == local.toggleNote && merged.shortcutsExtra.contains("future_shortcut"));
+    CHECK(merged.serverUrl == local.serverUrl && merged.downloadAudio && merged.syncExtra.contains("keep_me"));
+    CHECK(merged.versionText == "1");
+    CHECK(sharedSectionsYaml(merged) != shared);
+
+    // A section the account lacks is removed; device keys still stay.
+    AppConfig noTranscription;
+    CHECK(adoptSharedSections(local, "connections: []\nrouting:\n  tags: {}\n  default: \"\"\n", &noTranscription, &err));
+    CHECK(!noTranscription.extra.contains("transcription") && noTranscription.extra.contains("future_section"));
+    CHECK(noTranscription.connections.isEmpty() && noTranscription.serverUrl == local.serverUrl);
+
+    // Anything but a mapping of shared sections is refused.
+    CHECK(!adoptSharedSections(local, "shortcuts:\n  toggle_note: \"Alt+K\"\n", &merged, &err) && !err.isEmpty());
+    CHECK(!adoptSharedSections(local, "- a\n- b\n", &merged, &err));
+    CHECK(!adoptSharedSections(local, "connections: [\n", &merged, &err));
+
+    // sync.download_audio is device-local, off by default, and written only when on.
+    const QByteArray yaml = serializeConfig(local);
+    CHECK(yaml.contains("download_audio: true") && yaml.contains("keep_me"));
+    AppConfig back;
+    CHECK(parseConfig(yaml, back, &err) && back.downloadAudio && back.syncExtra.contains("keep_me") &&
+          !back.syncExtra.contains("download_audio"));
+    back.downloadAudio = false;
+    CHECK(!serializeConfig(back).contains("download_audio"));
+    AppConfig plain;
+    CHECK(parseConfig(kUserShapedConfig, plain, &err) && !plain.downloadAudio);
+}
+
+// A fake account server for section 1, speaking the contract's GET/PUT rules.
+struct FakeAccount {
+    qint64 revision = 0;
+    QByteArray yaml;
+    bool supported = true;
+    QStringList calls;
+    bool handle(const QString &method, const QString &path, const QByteArray &body, int *status, QByteArray *response) {
+        calls << method + " " + path;
+        if (!supported) { *status = 404; *response = "404 page not found"; return true; }
+        if (method == "GET") {
+            if (path == "/api/account/config?known=" + QString::number(revision)) { *status = 204; response->clear(); return true; }
+            *status = 200;
+            *response = QJsonDocument(QJsonObject{{"revision", static_cast<double>(revision)},
+                                                  {"updated_at", "2026-12-05T10:00:00Z"},
+                                                  {"yaml", QString::fromUtf8(yaml)}}).toJson(QJsonDocument::Compact);
+            return true;
+        }
+        const QJsonObject in = QJsonDocument::fromJson(body).object();
+        if (static_cast<qint64>(in.value("base_revision").toDouble(-1)) != revision) {
+            *status = 409;
+            *response = QJsonDocument(QJsonObject{{"revision", static_cast<double>(revision)},
+                                                  {"updated_at", "2026-12-05T10:00:00Z"},
+                                                  {"yaml", QString::fromUtf8(yaml)}})
+                            .toJson(QJsonDocument::Compact);
+            return true;
+        }
+        yaml = in.value("yaml").toString().toUtf8();
+        ++revision;
+        *status = 200;
+        *response = QJsonDocument(QJsonObject{{"revision", static_cast<double>(revision)}, {"updated_at", "2026-12-05T10:00:00Z"}})
+                        .toJson(QJsonDocument::Compact);
+        return true;
+    }
+};
+
+static void testAccountSettingsSync() {
+    QTemporaryDir dir;
+    const QByteArray saved = qgetenv("OFFNOTE_TEST_DATA_DIR");
+    qputenv("OFFNOTE_TEST_DATA_DIR", dir.path().toLocal8Bit());
+    QString err;
+    AppConfig c;
+    c.toggleNote = "Ctrl+Alt+N";
+    c.serverUrl = "http://hub.example.ts.net:8091";
+    c.defaultConnection = "personal";
+    c.connections = {{"personal", "markdown", "notes", {}, {}, {}}};
+    CHECK(saveConfig(c, &err));
+    Store store;
+    CHECK(store.open(dbPath(), &err));
+    FakeAccount account;
+    const SyncHttp http = [&account](const QString &method, const QString &path, const QByteArray &body, int *status,
+                                     QByteArray *response, QString *) {
+        return account.handle(method, path, body, status, response);
+    };
+    auto disk = [] {
+        AppConfig now;
+        QString why;
+        loadConfig(now, &why);
+        return now;
+    };
+
+    // A PC with nothing to share never seeds an empty account.
+    {
+        AppConfig bare;
+        bare.serverUrl = c.serverUrl;
+        CHECK(sharedSectionsEmpty(bare) && !sharedSectionsEmpty(c));
+        AppConfig withKey;
+        CHECK(parseConfig("transcription:\n  model: whisper-1\n", withKey, &err) && !sharedSectionsEmpty(withKey));
+        CHECK(saveConfig(bare, &err));
+        SettingsSyncOutcome none = syncAccountSettings(store, http);
+        CHECK(none.ok && !none.adopted && account.calls == QStringList{"GET /api/account/config"});
+        CHECK(account.revision == 0 && store.syncState(kConfigRevision).isEmpty());
+        CHECK(approvedFolders(store).isEmpty());  // nothing to approve on a bare PC
+        CHECK(store.setSyncState(kApprovedFolders, QString()));  // start the next case fresh
+        account.calls.clear();
+        CHECK(saveConfig(c, &err));
+    }
+
+    // First sign-in, empty account: this PC seeds it with its shared sections only.
+    SettingsSyncOutcome out = syncAccountSettings(store, http);
+    CHECK(approvedFolders(store) == QStringList{folderKey("notes")});  // folders this PC already had
+    CHECK(out.ok && !out.adopted && !out.conflict);
+    CHECK(account.calls == (QStringList{"GET /api/account/config", "PUT /api/account/config"}));
+    CHECK(account.revision == 1 && account.yaml.contains("personal") && !account.yaml.contains("Ctrl+Alt+N") &&
+          !account.yaml.contains("server_url"));
+    CHECK(store.syncState(kConfigRevision) == "1");
+
+    // Nothing new: GET ?known= answers 204.
+    account.calls.clear();
+    out = syncAccountSettings(store, http);
+    CHECK(out.ok && !out.adopted && account.calls == QStringList{"GET /api/account/config?known=1"});
+
+    // Another device changed the settings: adopt them, keep device keys, back up first.
+    account.yaml = kAccountSections;
+    account.revision = 2;
+    out = syncAccountSettings(store, http);
+    CHECK(out.ok && out.adopted && !out.conflict);
+    AppConfig now = disk();
+    CHECK(now.connections.size() == 1 && now.connections[0].name == "phone" && now.defaultConnection == "phone");
+    CHECK(now.toggleNote == "Ctrl+Alt+N" && now.serverUrl == c.serverUrl);
+    CHECK(slurp(configPath() + ".bak-qt").contains("personal"));
+    CHECK(store.syncState(kConfigRevision) == "2");
+
+    // A Settings save based on revision 2 while the account moved to 3: the 409 adopts
+    // the account's version and reports the conflict.
+    now.connections.append({"desk", "markdown", "desk", {}, {}, {}});
+    CHECK(saveConfig(now, &err));
+    CHECK(store.setSyncState(kConfigPushBase, "2"));
+    account.yaml = "connections:\n  - name: tablet\n    type: markdown\n    path: notes\nrouting:\n  tags: {}\n  default: tablet\n";
+    account.revision = 3;
+    account.calls.clear();
+    out = syncAccountSettings(store, http);
+    CHECK(out.ok && out.adopted && out.conflict);
+    // An adopted folder is not approved until Settings is saved on this PC.
+    CHECK(!approvedFolders(store).contains(folderKey("desk")));
+    CHECK(account.calls == QStringList{"PUT /api/account/config"});
+    now = disk();
+    CHECK(now.connections.size() == 1 && now.connections[0].name == "tablet" && now.toggleNote == "Ctrl+Alt+N");
+    CHECK(store.syncState(kConfigRevision) == "3" && store.syncState(kConfigPushBase).isEmpty());
+    CHECK(QString::fromLatin1(kSettingsConflictMessage) ==
+          "Settings were changed on another device, so this device now uses those. Check your changes and make "
+          "them again if you still want them.");
+
+    // A save on the current revision wins.
+    now.connections.append({"desk2", "markdown", "desk2", {}, {}, {}});
+    CHECK(saveConfig(now, &err));
+    CHECK(store.setSyncState(kConfigPushBase, "3"));
+    out = syncAccountSettings(store, http);
+    CHECK(out.ok && !out.adopted && !out.conflict);
+    CHECK(account.revision == 4 && account.yaml.contains("desk2") && store.syncState(kConfigRevision) == "4");
+
+    // Signing in again on a PC whose settings differ: the account's settings win.
+    now.connections = {{"laptop", "markdown", "notes", {}, {}, {}}};
+    now.defaultConnection = "laptop";
+    CHECK(saveConfig(now, &err));
+    CHECK(store.setSyncState(kConfigRevision, QString()));
+    out = syncAccountSettings(store, http);
+    CHECK(out.ok && out.adopted && !out.conflict && disk().find("desk2") && !disk().find("laptop"));
+
+    // An older server without the endpoint: nothing changes, notes still sync.
+    account.supported = false;
+    CHECK(store.setSyncState(kConfigRevision, QString()));
+    out = syncAccountSettings(store, http);
+    CHECK(out.ok && !out.adopted && out.error.isEmpty());
+
+    // Server answers, without a network.
+    AccountConfigReply r = interpretAccountConfigPut(409, "{\"revision\":7,\"yaml\":\"connections: []\\n\"}");
+    CHECK(r.kind == AccountConfigReply::Conflict && r.revision == 7 && r.yaml == "connections: []\n");
+    r = interpretAccountConfigPut(200, "{\"revision\":8}");
+    CHECK(r.kind == AccountConfigReply::Saved && r.revision == 8);
+    CHECK(interpretAccountConfigPut(409, "{\"revision\":7}").kind == AccountConfigReply::Error);
+    CHECK(interpretAccountConfigGet(204, QByteArray()).kind == AccountConfigReply::Unchanged);
+    r = interpretAccountConfigPut(400, "{\"error\":\"unknown section\"}");
+    CHECK(r.kind == AccountConfigReply::Error && r.error.contains("did not accept") && !r.error.contains("unknown section"));
+    CHECK(interpretAccountConfigPut(413, QByteArray()).error.contains("too large"));
+    CHECK(interpretAccountConfigGet(429, "{\"error\":\"slow down\"}").error == QString::fromLatin1(kServerBusy));
+    CHECK(interpretAccountConfigGet(200, "not json").kind == AccountConfigReply::Error);
+    CHECK(interpretAccountConfigGet(401, QByteArray()).error.contains("sign in again"));
+    CHECK(QJsonDocument::fromJson(buildAccountConfigPut(5, "routing: {}\n")).object().value("base_revision").toInt() == 5);
+    qputenv("OFFNOTE_TEST_DATA_DIR", saved);
+}
+
+// Sections 3 and 4: what a pulled note looks like and where it is filed.
+static void testPulledNotes() {
+    AppConfig c;
+    c.connections = {{"personal", "markdown", "notes", {}, {}, {}},
+                     {"vault", "obsidian", "vault", {}, {}, {}},
+                     {"graph", "logseq", "graph", {}, {}, {}},
+                     {"cloud", "affine", {}, "http://127.0.0.1:9", "t", "c1"}};
+    c.tagRoutes = {{"work", "cloud"}, {"idea", "graph"}, {"mix", "cloud"}, {"mix", "vault"}};
+    c.defaultConnection = "personal";
+    const QString linked = "2026-12-05T10:00:00.000Z";
+    const QStringList approved = {folderKey("notes"), folderKey("vault"), folderKey("graph")};
+    auto note = [](const QString &created, const QString &text) {
+        NoteRow n;
+        n.createdAt = created;
+        n.data = text;
+        return n;
+    };
+    CHECK(pulledNoteTargets(c, note("2026-12-05T09:59:59Z", "old"), linked, approved).isEmpty());  // backlog stays as is
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:00:00Z", "now"), linked, approved) == QStringList{"personal"});
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:30:00.250Z", "#work"), linked, approved).isEmpty());  // AFFiNE: capturer only
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:30:00Z", "#mix"), linked, approved) == QStringList{"vault"});
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:30:00Z", "#idea"), linked, approved) == QStringList{"graph"});
+    CHECK(pulledNoteTargets(c, note("2026-12-05T11:30:00+01:00", "later"), linked, approved) == QStringList{"personal"});
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:59:00+01:00", "earlier"), linked, approved).isEmpty());
+    CHECK(pulledNoteTargets(c, note("yesterday", "bad time"), linked, approved).isEmpty());
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:30:00Z", "no link"), QString(), approved).isEmpty());
+    NoteRow tagged = note("2026-12-05T10:30:00Z", "voice transcript");
+    tagged.tags = "idea";
+    CHECK(pulledNoteTargets(c, tagged, linked, approved) == QStringList{"graph"});  // server tags count too
+    AppConfig toCloud = c;
+    toCloud.defaultConnection = "cloud";
+    CHECK(pulledNoteTargets(toCloud, note("2026-12-05T10:30:00Z", "plain"), linked, approved).isEmpty());
+    // Folders this PC's user has not approved (e.g. new from the account) are not written to.
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:30:00Z", "#mix"), linked, {folderKey("notes")}).isEmpty());
+    CHECK(pulledNoteTargets(c, note("2026-12-05T10:30:00Z", "plain"), linked, {}).isEmpty());
+    // Paths with ".." are never approved, so never filed to.
+    CHECK(folderKey("notes/../../Windows").isEmpty() && folderKey("..\\x").isEmpty() && folderKey("").isEmpty());
+    CHECK(folderKey("my..notes") == folderKey("my..notes") && !folderKey("my..notes").isEmpty());
+    CHECK(folderKey("Notes") == folderKey("notes") && folderKey("notes/") == folderKey("notes"));
+    AppConfig sneaky = c;
+    sneaky.connections[0].path = "notes/../../elsewhere";
+    CHECK(pulledNoteTargets(sneaky, note("2026-12-05T10:30:00Z", "plain"), linked, approved).isEmpty());
+
+    // Pull rows with audio: an empty transcript is fine for a voice note with a file.
+    const QString sha = QString(64, QChar('a'));
+    const QByteArray pull =
+        "{\"notes\":["
+        "{\"uuid\":\"v1\",\"body\":\"\",\"created_at\":\"2026-12-05T10:30:00Z\",\"kind\":\"voice\","
+        "\"attachment\":{\"sha256\":\"" + sha.toLatin1() + "\",\"mime\":\"audio/mp4\",\"size\":12},\"attachment_available\":true},"
+        "{\"uuid\":\"v2\",\"body\":\"\",\"kind\":\"voice\"},"
+        "{\"uuid\":\"v3\",\"body\":\"hi\",\"kind\":\"voice\",\"attachment\":{\"sha256\":\"../../evil\",\"mime\":\"audio/mp4\"}},"
+        "{\"uuid\":\"t1\",\"body\":\"plain\",\"kind\":\"weird\"}]}";
+    QList<NoteRow> rows = parsePullNotes(pull, nullptr);
+    CHECK(rows.size() == 4);  // every voice row is kept, or the pull cursor would stall
+    if (rows.size() == 4) {
+        CHECK(rows[0].uuid == "v1" && rows[0].kind == "voice" && rows[0].attachmentSha256 == sha &&
+              rows[0].attachmentMime == "audio/mp4" && rows[0].attachmentSize == 12 && rows[0].attachmentAvailable);
+        const NoteRow empty = rows[1];
+        CHECK(empty.uuid == "v2" && empty.kind == "voice" && empty.data.isEmpty() && empty.attachmentSha256.isEmpty());
+        CHECK(audioStatus(empty) == "Audio not uploaded yet" && pulledNoteText(empty, QString()) == "Voice note (audio not uploaded yet)");
+        rows.removeAt(1);
+        CHECK(rows[1].uuid == "v3" && rows[1].kind == "voice" && rows[1].attachmentSha256.isEmpty());
+        CHECK(rows[2].uuid == "t1" && rows[2].kind == "text");
+        CHECK(audioStatus(rows[0]) == "Audio on server" && audioStatus(rows[1]) == "Audio not uploaded yet" &&
+              audioStatus(rows[2]).isEmpty());
+        NoteRow waiting = rows[0];
+        waiting.attachmentAvailable = false;
+        CHECK(audioStatus(waiting) == "Audio not uploaded yet");
+        CHECK(pulledNoteText(rows[0], QString()) == "Voice note (audio on server)");
+        CHECK(pulledNoteText(rows[1], QString()) == "hi (audio not uploaded yet)");
+        CHECK(pulledNoteText(rows[0], "offnote-x.m4a") == "Voice note (audio: offnote-x.m4a)");
+        CHECK(pulledNoteText(rows[2], QString()) == "plain");
+    }
+    CHECK(attachmentFileName(sha.toUpper(), "audio/mp4") == sha + ".m4a");
+    CHECK(attachmentFileName(sha, "audio/ogg; codecs=opus") == sha + ".ogg");
+    CHECK(attachmentFileName(sha, "application/x-unknown") == sha + ".bin");
+    CHECK(attachmentFileName("../" + sha.mid(3), "audio/mp4").isEmpty() && attachmentFileName("abc", "audio/mp4").isEmpty());
+}
+
+static void testPulledDelivery() {
+    QTemporaryDir dir;
+    const QByteArray saved = qgetenv("OFFNOTE_TEST_DATA_DIR");
+    qputenv("OFFNOTE_TEST_DATA_DIR", dir.path().toLocal8Bit());
+    QString err;
+    AppConfig c;
+    c.defaultConnection = "personal";
+    // The sidecar points at a closed port: a pulled note must never try it.
+    c.connections = {{"personal", "markdown", "notes", {}, {}, {}}, {"cloud", "affine", {}, "http://127.0.0.1:9", "t", "c1"}};
+    CHECK(saveConfig(c, &err));
+    {
+        Store s;
+        CHECK(s.open(dbPath(), &err) && approveFolders(s, c));
+    }
+    // A folder that arrived with the account's settings and was never saved here.
+    c.connections.append({"adopted", "markdown", "adopted", {}, {}, {}});
+    CHECK(saveConfig(c, &err));
+
+    const QByteArray audio = "fake m4a bytes";
+    NoteRow voice;
+    voice.createdAt = "2026-12-05T10:30:00Z";
+    voice.data = "call the plumber";
+    voice.uuid = "pulled-voice";
+    voice.kind = "voice";
+    voice.attachmentSha256 = QString::fromLatin1(QCryptographicHash::hash(audio, QCryptographicHash::Sha256).toHex());
+    voice.attachmentMime = "audio/mp4";
+    voice.attachmentSize = audio.size();
+    voice.attachmentAvailable = true;
+    voice.targets = "personal";
+    voice.processed = false;
+    NoteRow text;
+    text.createdAt = "2026-12-05T10:31:00Z";
+    text.data = "from the phone";
+    text.uuid = "pulled-text";
+    text.targets = "cloud,personal,adopted";  // e.g. retyped to AFFiNE, or not yet approved
+    text.processed = false;
+    NoteRow old;
+    old.createdAt = "2026-11-01T10:00:00Z";
+    old.data = "before this PC was linked";
+    old.uuid = "pulled-old";
+    old.processed = true;
+    {
+        Store s;
+        CHECK(s.open(dbPath(), &err));
+        CHECK(s.insertPulled(voice, &err) && s.insertPulled(text, &err) && s.insertPulled(old, &err));
+        CHECK(s.pendingCount() == 2 && s.unsynced(10).isEmpty());
+        const QList<NoteRow> rows = s.serverAudio(10);
+        CHECK(rows.size() == 1 && rows[0].attachmentSha256 == voice.attachmentSha256 && rows[0].kind == "voice");
+    }
+    // The recording is already downloaded: it is copied next to the daily file.
+    CHECK(QDir().mkpath(attachmentsDir()));
+    QFile file(attachmentPath(voice));
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(audio) == audio.size());
+    file.close();
+    CHECK(audioStatus(voice) == "Audio downloaded");
+    CHECK(downloadAttachment("http://127.0.0.1:9", "tok", voice, &err));  // present: no request made
+
+    const RetryResult r = retryPending();
+    CHECK(r.error.isEmpty() && r.delivered == 2 && r.failed == 0 && r.pending == 0);
+    const QDateTime when = QDateTime::fromString(voice.createdAt, Qt::ISODate).toLocalTime();
+    const QString copyName = attachmentCopyName(voice.createdAt, attachmentPath(voice));
+    CHECK(copyName == "offnote-" + when.toString("yyyy-MM-dd-HHmmss") + ".m4a");
+    CHECK(slurp(dir.filePath("QuickNote/notes/" + copyName)) == audio);
+    const QByteArray daily = slurp(dir.filePath("QuickNote/notes/" + when.toString("yyyy-MM-dd") + ".md"));
+    CHECK(daily.contains(("call the plumber (audio: " + copyName + ")").toUtf8()));
+    CHECK(daily.contains("from the phone") && !daily.contains("before this PC was linked"));
+    CHECK(!QDir(dir.filePath("QuickNote/adopted")).exists());  // unapproved folder untouched
+    {
+        // A re-pull refreshes whether the audio is on the server, nothing else.
+        Store s;
+        CHECK(s.open(dbPath(), &err));
+        NoteRow again = voice;
+        again.attachmentAvailable = false;
+        again.data = "changed";
+        CHECK(s.insertPulled(again, &err));
+        CHECK(s.totalCount() == 3 && s.serverAudio(10).isEmpty());
+        for (const NoteRow &row : s.recent(0))
+            if (row.uuid == voice.uuid) CHECK(row.data == "call the plumber" && row.processed);
+    }
+    qputenv("OFFNOTE_TEST_DATA_DIR", saved);
 }
 
 static void testSyncTokenStore() {
@@ -811,8 +1145,8 @@ int main(int argc, char **argv) {
     testConfig();
     testConfigRoundTrip();
     testInsecureUrl();
-    testQrLogin();
-    testQrPayloadPaths();
+    testSigninQr();
+    testSharedSettings();
     testWriters();
     testGoldenVectors();
     testDraft();
@@ -821,7 +1155,9 @@ int main(int argc, char **argv) {
     testSyncStore();
     testPulledRowsLandDelivered();
     testSyncPayloads();
-    testQrV2();
+    testAccountSettingsSync();
+    testPulledNotes();
+    testPulledDelivery();
     testSyncTokenStore();
     testRetryRefusesNewerDb();
     testRetry(qEnvironmentVariable("OFFNOTE_TEST_SIDECAR"));
