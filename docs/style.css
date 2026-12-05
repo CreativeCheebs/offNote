@@ -140,3 +140,7 @@ details p{margin:15px 0 0}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}
 }
+
+.destination-list.three{grid-template-columns:repeat(3,1fr)}
+@media(max-width:900px){.destination-list.three{grid-template-columns:1fr}}
+.nav nav a{white-space:nowrap}

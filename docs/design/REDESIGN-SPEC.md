@@ -1,5 +1,7 @@
 # Offnote redesign spec: "Pine & Marigold"
 
+> **Superseded in part (2026-12-05):** the Android notes-list section of this spec (single-column day timeline with a status dot per card) is replaced by `ROADMAP.md` Phase A (Android 1.9.0): a Keep-style staggered grid with no delivery status on cards, and a separate Settings → Delivery log. The tokens, theme and other sections still apply.
+
 Status: design spec, ready to implement. Mockup: `Android/design/mockups/offnote-redesign-mockup.html` (open in a browser; light and dark, phone and desktop).
 
 Scope: the Android app (`Android/shared-ui` plus a few host edits in `Android/app`) and the web app (`web/`). The Qt desktop client is **out of scope**. shared-ui's `desktop` JVM target must still compile.

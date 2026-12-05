@@ -7,15 +7,17 @@ changelogs:
 
 | Component | Tag prefix | Changelog |
 | --- | --- | --- |
-| Qt desktop client | `qt-v` | `qt-offnote/CHANGELOG.md` (planned) |
+| Qt desktop client | `qt-v` | `qt-offnote/CHANGELOG.md` |
 | Android app | `android-v` | `Android/CHANGELOG.md` |
+| Web app | `web-v` | `web/CHANGELOG.md` |
 | AFFiNE sidecar | `sidecar-v` | `connectors/affine-sidecar/CHANGELOG.md` (planned) |
 | Config format | `config-v` | tracked in `spec/` (planned) |
 
-Until the planned files exist, the entries below remain the record for the Qt
-client and sidecar.
+Entries below are kept for history; new Qt entries go in `qt-offnote/CHANGELOG.md`.
 
 ## Qt client
+
+See `qt-offnote/CHANGELOG.md` (0.3.0: one account, small sign-in QR, shared settings, voice notes from other devices).
 
 ### 0.2.0 - Windows desktop
 

@@ -33,6 +33,46 @@ owner answers it. Read `CLAUDE.md`, `AGENTS.md`, and for Android work
 6. Use sonnet or haiku subagents by default. Use opus only for hard
    architecture or security analysis.
 
+## One account everywhere (owner request 2026-12-05) — do these first, in order
+
+Goal: works like TickTick. Web, desktop and every phone sign in to the same
+account on the owner's server and stay in sync. Owner decisions (2026-12-05):
+edit/delete/pin is **later**; AFFiNE token and transcription key **are** stored
+on the server and synced to signed-in devices; a phone note routed to a Markdown
+folder is **filed by the PC** when it syncs.
+
+**Status 2026-12-05:** A, B and C shipped. Web 1.4.0 deployed (server data backup in
+`~/offnote-web/data-backups/`), Qt 0.3.0 installed, Android 1.9.0 published to the F-Droid repo
+(Room 6 migration test passed on the owner's Pixel 8a). Still needed: on-device check after the owner
+updates from F-Droid, a fresh Android screenshot for the product site, and find why `OffnoteQtTests` stalls while the installed Offnote is running (passes when it is closed). Owner questions: `OWNER-INPUTS.md`.
+
+- [x] **A. Android looks like Google Keep (Android 1.9.0, no Room change).**
+  Notes list is a staggered grid of plain note cards with "Search your notes"
+  and a New-note FAB; no delivery status on cards. Delivery status, failures and
+  Retry move to Settings → Delivery log. Setting "Open app to: New note / Notes".
+  Theme picker: System / Light / Dark / Wallpaper colours (Android 12+). Markdown
+  hidden from Android settings (existing YAML entries preserved). Settings
+  regrouped and simplified. Supersedes the notes-list part of
+  `docs/design/REDESIGN-SPEC.md`. Layout reference (patterns only, no code):
+  KeepNotes for Nextcloud (Apache-2.0).
+- [x] **B. One account, small QR.** Server stores account settings
+  (connections, tag rules, transcription) via `GET/PUT /api/account/config`;
+  every signed-in client pulls/pushes them. Web Settings and desktop show a
+  fixed-size sign-in QR = server URL + short-lived single-use code only (no
+  config). Remove every typed-code field. Desktop stops making OFFNOTE1/2 QRs
+  (Android still reads them). Notes in UI: "Web, desktop and phone use the same
+  account"; "Scanning this QR signs in the phone only, not this browser".
+  Desktop files phone notes routed to Markdown when it pulls them (today Qt
+  marks pulled notes processed — change that). Secrets path needs security review.
+- [x] **C. Audio sync + web transcription.** Voice notes sync (today only
+  `kind='text'`); audio files upload to the server `/data` volume with size
+  limits; web plays them. Web always keeps audio; Android and desktop have a
+  "Sync audio files" toggle (desktop = download recordings). Transcripts always
+  sync as notes and show whether their audio is synced. Web Settings gets
+  transcription URL / API key / model (shared with devices via B).
+- [ ] **D. Edit, delete, pin everywhere** (owner: later). Needs Room v6
+  migration, server edit/delete semantics and Qt handling.
+
 ## Baseline (done 2026-11-29, verified)
 
 Qt ctest 2/2 and stub sidecar test pass. Android: 66 unit tests, assemble and
