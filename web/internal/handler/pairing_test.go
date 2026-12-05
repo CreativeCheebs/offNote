@@ -27,6 +27,7 @@ func pairingTestServer(t *testing.T) (*Server, *auth.User, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	resetGates()
 	s, err := New(authDB, t.TempDir())
 	if err != nil {
 		t.Fatal(err)

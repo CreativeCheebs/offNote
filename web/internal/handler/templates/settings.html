@@ -5,6 +5,86 @@
   <nav class="phonelinks" aria-label="Pages"><a href="/">Notes</a><a href="/map">Map</a><a href="/about">About</a></nav>
   {{if .Saved}}<p class="saved" role="status">✓ Saved</p>{{end}}
   {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  <section class="group" aria-labelledby="g-account">
+    <h2 class="section" id="g-account">Account</h2>
+    <p class="lede">Signed in as <strong>{{.User.Username}}</strong></p>
+    <p class="hint">Web, desktop and phone all use the same account.</p>
+    <div class="btnrow">
+      <form action="/logout" method="post"><button class="btn ghost" type="submit">Sign out</button></form>
+      <form action="/logout-all" method="post"><button class="btn ghost" type="submit">Sign out everywhere</button></form>
+    </div>
+  </section>
+  <section class="group" aria-labelledby="g-phone" id="phone">
+    <h2 class="section" id="g-phone">Sign in a phone</h2>
+    <p class="lede">Open Offnote on the phone and scan the code. It works once and lasts 10 minutes.</p>
+    <p class="hint">Web, desktop and phone all use the same account.</p>
+    <p class="hint">Scanning this signs in the phone only. It does not sign in this browser or this PC.</p>
+    <button class="btn" type="button" id="pair-start" hidden>Show sign-in code</button>
+    <noscript><p class="hint">Turn on JavaScript in this browser to show the code.</p></noscript>
+    <div id="pair-panel" class="pair-panel" hidden>
+      <div id="pair-qr" class="pair-qr"></div>
+      <p class="hint" id="pair-countdown" aria-live="off"></p>
+      <p class="hint">Can't scan? On the phone, sign in with your username and password instead.</p>
+    </div>
+    <p id="pair-status" class="hint" role="status" aria-live="polite"></p>
+    <script src="/static/qrcodegen.js" defer></script>
+  </section>
+  <section class="group" aria-labelledby="g-devices" id="linked-devices">
+    <h2 class="section" id="g-devices">Linked devices</h2>
+    <p class="lede">Devices that are signed in to your account appear here. You can sign one out here.</p>
+    <p id="devices-status" role="status" aria-live="polite">Loading devices…</p>
+    <ul id="device-list" class="device-list"></ul>
+  </section>
+  <section class="group" aria-labelledby="g-dest">
+    <h2 class="section" id="g-dest">Destinations</h2>
+    {{with .Destinations}}{{if or .Connections .Rules .Default}}
+    <p class="lede">Where notes go, shared by every device.</p>
+    {{if .Connections}}<ul class="dest-list">{{range .Connections}}<li><strong>{{.Name}}</strong> <span class="muted">· {{destType .Type}}</span></li>{{end}}</ul>{{end}}
+    {{if or .Rules .Default}}<ul class="dest-list">
+      {{range .Rules}}<li>#{{.Tag}} → {{.Dest}}</li>{{end}}
+      {{if .Default}}<li>Everything else → {{.Default}}</li>{{end}}
+    </ul>{{end}}
+    {{else}}
+    <p class="lede">Nothing shared yet. Your destinations appear here after your first desktop or phone signs in.</p>
+    {{end}}{{end}}
+    <p class="hint">To change destinations, use Settings on the desktop or phone. Changes reach every device.</p>
+  </section>
+  <section class="group" aria-labelledby="g-voice" id="voice">
+    <h2 class="section" id="g-voice">Voice to text</h2>
+    <p class="lede">Turns voice notes into text. Every device uses these settings.</p>
+    {{if .VoiceSaved}}<p class="saved" role="status">✓ Saved</p>{{end}}
+    {{if .VoiceNeedKey}}<p class="lede" role="status">Enter the API key for the new address.</p>{{end}}
+    {{if .VoiceError}}<p class="error" role="alert">{{.VoiceError}}</p>{{end}}
+    {{if eq .Account.Revision 0}}
+    <p class="hint">This can be set here after your first desktop or phone signs in.</p>
+    {{else}}
+    {{with .Destinations.Transcription}}
+    <form class="settingsform" action="/settings/transcription" method="post">
+      <input type="hidden" name="base_revision" value="{{$.Account.Revision}}">
+      <label>Voice-to-text service address<input type="url" name="base_url" value="{{.BaseURL}}" placeholder="https://api.example.com/v1" pattern="https://.*" aria-describedby="voice-url-hint"></label>
+      <p class="hint" id="voice-url-hint">Must start with https://</p>
+      <label>Voice-to-text model (leave as is if unsure)<input type="text" name="model" value="{{.Model}}" placeholder="whisper-1"></label>
+      {{if .KeySaved}}
+      <p class="lede">API key: saved ••••</p>
+      <details class="advanced-settings">
+        <summary>Replace key</summary>
+        <label>New API key<input type="password" name="api_key" autocomplete="new-password" spellcheck="false"></label>
+      </details>
+      {{else}}
+      <label>API key<input type="password" name="api_key" autocomplete="new-password" spellcheck="false"></label>
+      {{end}}
+      <button class="btn" type="submit">Save voice to text</button>
+    </form>
+    {{if .KeySaved}}
+    <form action="/settings/transcription" method="post">
+      <input type="hidden" name="base_revision" value="{{$.Account.Revision}}">
+      <input type="hidden" name="clear_key" value="1">
+      <button class="btn ghost" type="submit">Clear key</button>
+    </form>
+    {{end}}
+    {{end}}
+    {{end}}
+  </section>
   <section class="group" aria-labelledby="g-appearance">
     <h2 class="section" id="g-appearance">Appearance</h2>
     <form class="settingsform" action="/settings" method="post">
@@ -20,27 +100,13 @@
       <button class="btn" type="submit">Save</button>
     </form>
   </section>
-  <section class="group" aria-labelledby="g-account">
-    <h2 class="section" id="g-account">Account</h2>
-    <p class="lede">Signed in as {{.User.Username}}</p>
-    <div class="btnrow">
-      <form action="/logout" method="post"><button class="btn ghost" type="submit">Sign out</button></form>
-      <form action="/logout-all" method="post"><button class="btn ghost" type="submit">Sign out everywhere</button></form>
-    </div>
-  </section>
-  <section class="group" aria-labelledby="g-devices" id="linked-devices">
-    <h2 class="section" id="g-devices">Linked devices</h2>
-    <p class="lede">In Offnote on your PC, open Settings &gt; Sync and enter this server's address, your username, and password. Your computer appears here after it connects. You can rename or revoke it here.</p>
-    <p id="devices-status" role="status" aria-live="polite">Loading devices…</p>
-    <ul id="device-list" class="device-list"></ul>
-  </section>
   <section class="group" aria-labelledby="g-data">
     <h2 class="section" id="g-data">Your data</h2>
     <a class="btn ghost" href="/export">Download all notes</a>
   </section>
   <details class="group advanced-settings">
-    <summary>Search setup</summary>
-    <p class="lede">Meaning search needs an OpenAI-compatible embeddings endpoint. Without one, search uses words only.</p>
+    <summary>Smarter search (optional)</summary>
+    <p class="lede">Optional. Lets search find notes by meaning, not just words. You can skip this.</p>
     {{if .Indexing}}<p class="saved">Indexing past notes in the background.</p>{{end}}
     <form class="settingsform" action="/settings" method="post">
       <label>Notes per page<select name="page_size"><option value="10" {{if eq .PageSize "10"}}selected{{end}}>10</option><option value="20" {{if eq .PageSize "20"}}selected{{end}}>20</option><option value="50" {{if eq .PageSize "50"}}selected{{end}}>50</option></select></label>
@@ -50,7 +116,7 @@
       <button class="btn" type="submit">Save search setup</button>
     </form>
     {{if or .EmbedURL .EmbedModel}}
-    <form action="/settings/reindex" method="post"><p class="lede">{{.Missing}} notes still need vectors.</p><button class="btn ghost" type="submit">Index past notes</button></form>
+    <form action="/settings/reindex" method="post"><p class="lede">{{.Missing}} notes are not searchable by meaning yet.</p><button class="btn ghost" type="submit">Index past notes</button></form>
     {{end}}
   </details>
 </main>

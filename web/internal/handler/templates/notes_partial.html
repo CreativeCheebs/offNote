@@ -7,7 +7,20 @@
   {{$d := ""}}{{if $headers}}{{$d = dayLabel .CreatedAt}}{{end}}
   {{if and $d (ne $d $prev)}}<h2 class="dayhead">{{$d}}</h2>{{end}}{{$prev = $d}}
   <article class="note{{if .Pinned}} pinned{{end}}" id="note-{{.ID}}">
-    <p class="notebody">{{.Body}}</p>
+    {{if eq .Kind "voice"}}
+    <div class="attachment">
+      <span class="kindflag">Voice note</span>
+      {{if .AttachmentAvailable}}<audio controls preload="none" src="/api/attachments/{{.AttachmentSHA}}" aria-label="Play voice note from {{clock .CreatedAt}}"></audio>
+      {{else}}<p class="hint">Audio not uploaded yet</p>{{end}}
+    </div>
+    {{else if eq .Kind "ink"}}
+    <div class="attachment">
+      <span class="kindflag">Drawing</span>
+      {{if .AttachmentAvailable}}<img class="inkimg" src="/api/attachments/{{.AttachmentSHA}}" alt="Drawing{{if .Body}}: {{.Body}}{{end}}" loading="lazy">
+      {{else}}<p class="hint">Drawing not uploaded yet</p>{{end}}
+    </div>
+    {{end}}
+    {{if .Body}}<p class="notebody">{{.Body}}</p>{{end}}
     {{if or .Tags .AutoTags}}
     <div class="notechips">
       {{range .Tags}}<span class="chip">#{{.}}</span>{{end}}

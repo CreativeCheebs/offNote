@@ -127,37 +127,125 @@
         (data.devices || []).forEach(function (device) {
           var item = document.createElement("li");
           var label = document.createElement("span");
-          label.textContent = (device.Label || "Offnote device") + (device.Revoked ? " (revoked)" : "");
+          label.textContent = (device.Label || "Offnote device") + (device.Revoked ? " (signed out)" : "");
           item.appendChild(label);
           if (!device.Revoked) {
             var revoke = document.createElement("button");
             revoke.type = "button";
             revoke.className = "btn ghost";
-            revoke.textContent = "Revoke";
+            revoke.textContent = "Sign out";
+            revoke.setAttribute("aria-label", "Sign out " + (device.Label || "Offnote device"));
             revoke.addEventListener("click", async function () {
-              if (!window.confirm("Revoke this device? It will stop syncing.")) return;
+              if (!window.confirm("Sign this device out? It will stop syncing until it signs in again.")) return;
               revoke.disabled = true;
               try {
                 var result = await fetch("/api/devices/" + encodeURIComponent(device.ID), {
                   method: "DELETE", credentials: "same-origin", cache: "no-store"
                 });
-                if (!result.ok) throw new Error("Could not revoke this device.");
-                await loadDevices("Device revoked.");
+                if (!result.ok) throw new Error("Could not sign this device out.");
+                await loadDevices("Device signed out.");
               } catch (err) {
                 revoke.disabled = false;
-                listStatus.textContent = err instanceof Error ? err.message : "Could not revoke this device.";
+                listStatus.textContent = err instanceof Error ? err.message : "Could not sign this device out.";
               }
             });
             item.appendChild(revoke);
           }
           list.appendChild(item);
         });
-        listStatus.textContent = message || (list.children.length ? "" : "No linked devices yet.");
+        listStatus.textContent = message || (list.children.length ? "" : "No other devices yet. On your PC, open Settings > Sync and sign in. On a phone, use Sign in a phone above.");
       } catch (err) {
         listStatus.textContent = err instanceof Error ? err.message : "Could not load devices.";
       }
     }
     loadDevices();
+  }
+
+  // Sign in a phone: mint a one-time code (same-origin POST, never in a
+  // URL), draw it as a QR of offnote://signin?server=<origin>&code=<code>
+  // locally, and hide it when the 10 minutes are up.
+  function initPairing() {
+    var start = document.getElementById("pair-start");
+    var panel = document.getElementById("pair-panel");
+    var qrBox = document.getElementById("pair-qr");
+    var countdown = document.getElementById("pair-countdown");
+    var status = document.getElementById("pair-status");
+    if (!start || !panel || !qrBox || !countdown || !status) return;
+    start.hidden = false;
+    var timer = null;
+
+    function clear() {
+      if (timer) { clearInterval(timer); timer = null; }
+      panel.hidden = true;
+      qrBox.replaceChildren();
+    }
+
+    function drawQR(text) {
+      var qr = window.OffnoteQR.encodeText(text, window.OffnoteQR.Ecc.MEDIUM);
+      var border = 4, dim = qr.size + border * 2, ns = "http://www.w3.org/2000/svg";
+      var svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 " + dim + " " + dim);
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Sign-in QR code for a phone");
+      svg.setAttribute("shape-rendering", "crispEdges");
+      var bg = document.createElementNS(ns, "rect");
+      bg.setAttribute("width", dim);
+      bg.setAttribute("height", dim);
+      bg.setAttribute("fill", "#ffffff");
+      svg.appendChild(bg);
+      var d = [];
+      for (var y = 0; y < qr.size; y++)
+        for (var x = 0; x < qr.size; x++)
+          if (qr.modules[y][x]) d.push("M" + (x + border) + "," + (y + border) + "h1v1h-1z");
+      var path = document.createElementNS(ns, "path");
+      path.setAttribute("d", d.join(""));
+      path.setAttribute("fill", "#000000");
+      svg.appendChild(path);
+      qrBox.replaceChildren(svg);
+    }
+
+    start.addEventListener("click", async function () {
+      clear();
+      start.disabled = true;
+      status.textContent = "Making a code…";
+      try {
+        if (!window.OffnoteQR) throw new Error("The QR drawing did not load. Reload the page and try again.");
+        var response = await fetch("/api/pair", {
+          method: "POST", credentials: "same-origin", cache: "no-store",
+          headers: { "Content-Type": "application/json" }, body: "{}"
+        });
+        if (response.status === 429) throw new Error("Too many codes in a minute. Wait a moment and try again.");
+        if (!response.ok) throw new Error("Could not make a code. Try again in a moment.");
+        var data = await response.json();
+        var server = window.location.origin;
+        drawQR("offnote://signin?server=" + encodeURIComponent(server) + "&code=" + encodeURIComponent(data.code));
+        // Count down from what is left, never more than 10 minutes, so a
+        // wrong clock on this PC cannot keep an expired code on screen.
+        var left = Date.parse(data.expires_at) - Date.now();
+        if (!(left > 0) || left > 600000) left = 600000;
+        var ends = Date.now() + left;
+        function tick() {
+          var ms = ends - Date.now();
+          if (ms <= 0) {
+            clear();
+            status.textContent = "That code expired. Make a new one when you are ready.";
+            start.textContent = "Show sign-in code";
+            return;
+          }
+          var s = Math.ceil(ms / 1000);
+          countdown.textContent = "Works for " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " more.";
+        }
+        panel.hidden = false;
+        status.textContent = "Code ready. It works for 10 minutes.";
+        start.textContent = "Make a new code";
+        tick();
+        timer = setInterval(tick, 1000);
+      } catch (err) {
+        status.textContent = err instanceof Error ? err.message : "Could not make a code.";
+      } finally {
+        start.disabled = false;
+      }
+    });
   }
 
   // Copy buttons: clipboard API with an execCommand fallback.
@@ -190,6 +278,7 @@
     initComposer();
     initSidepanel();
     initLinkedDevices();
+    initPairing();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

@@ -65,10 +65,67 @@ runs `docker compose down -v`; the named `offnote-web-data` volume containing
 all SQLite databases remains mounted. Keep real connection details outside
 tracked files. The first account registered is the admin.
 
+## Sign in a phone
+
+Web, desktop and phone all use the same account. In **Settings → Sign in a
+phone**, choose **Show sign-in code**: the page asks the server for a
+one-time code and draws a QR of
+`offnote://signin?server=<this address>&code=<code>` in the browser (no
+CDN; the generator is `static/qrcodegen.js`, a port of Nayuki's MIT QR
+library, checked against the C++ original by `go test`). The code works
+once and expires after 10 minutes; the QR disappears then. Scanning signs
+in the phone only, not the browser or the PC.
+
+## Shared account settings
+
+`connections`, `routing` and `transcription` (including the AFFiNE sidecar
+token and the transcription API key) are stored once per account and every
+device adopts them. `GET /api/account/config` returns
+`{revision, updated_at, yaml}` (`?known=N` answers 204 when unchanged);
+`PUT` with `{base_revision, yaml}` returns `{revision, updated_at}` or 409
+with the server's copy. Bodies are capped at 256 KB and only those three
+top-level keys are accepted (no YAML anchors, at most 16 levels deep and
+20,000 nodes; `transcription.base_url` must be https). Only device tokens
+read the full document: a browser session gets a copy without any
+`api_key` or `*token*` keys and `"secrets_hidden": true`, so a browser that
+writes the whole document back must re-enter them. Web Settings shows
+Destinations read-only (edit them on the desktop or phone) and edits
+**Voice to text** (https address, model, write-only API key; moving the
+address to another host clears the saved key and asks for a new one). The
+web saves Voice to text only after a desktop or phone has seeded the account, so a device's destinations are
+never replaced by an almost empty document.
+
+## Voice notes and drawings
+
+Pushed notes may carry `kind` (`text`, `voice`, `ink`) and
+`attachment {sha256, mime, size}`; pull adds `attachment_available`.
+Devices upload the file with `PUT /api/attachments/{sha256}` (device token,
+raw body, `audio/mp4`, `audio/mpeg`, `audio/aac`, `audio/ogg`,
+`audio/webm`, `audio/wav` or `image/png`, at most 50 MB). The server checks
+the hash before keeping the file at
+`<OFFNOTE_DATA>/attachments/user_<id>/<sha256>`. The timeline plays audio,
+shows drawings, and says "Audio not uploaded yet" until the file arrives.
+Each account may store up to `OFFNOTE_ATTACHMENT_QUOTA_MB` (default 5120,
+i.e. 5 GB; a full quota answers 507), upload two files at a time, and
+uploads stop while the data volume has less than 1 GB free.
+
+## Behind a proxy or Docker
+
+Rate limits for signed-in requests count per account. Sign-in and code
+redemption count per client address. Under Docker's default bridge
+networking (`compose.yaml` publishes a port), the address the server sees
+can be the Docker gateway for every client, so those per-address limits are
+then shared by everyone on the network. `X-Forwarded-For` is ignored unless
+the connecting address is listed in `OFFNOTE_TRUSTED_PROXIES` (comma list
+of IPs or CIDRs, for example the reverse proxy in front of the container);
+never list addresses that untrusted clients can connect from.
+
 ## Data
 
 `OFFNOTE_DATA` (default `./data`, `/data` in the container) holds
-`auth.db` (users, sessions) and `notes/user_<id>.db`. Back the volume up;
+`auth.db` (users, sessions), `notes/user_<id>.db` (notes, shared account
+settings including their secrets) and `attachments/user_<id>/` (voice
+recordings and drawings). Back the volume up;
 never ship live database files — copy them out stopped, or `VACUUM INTO`
 a backup first.
 

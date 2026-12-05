@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"mime"
 	"regexp"
 	"strings"
 	"time"
@@ -46,6 +47,21 @@ var steps = []db.Step{
 		`ALTER TABLE notes ADD COLUMN uuid TEXT`,
 		`ALTER TABLE notes ADD COLUMN updated_at TEXT`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_uuid ON notes(uuid)`,
+	}},
+	{Version: 4, SQL: []string{
+		// Account settings shared by every device (connections, routing,
+		// transcription as YAML). One row; revision is a compare-and-swap
+		// counter so two devices cannot silently overwrite each other.
+		`CREATE TABLE IF NOT EXISTS account_config (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, updated_at TEXT NOT NULL, yaml TEXT NOT NULL)`,
+		// Voice notes and drawings: the note row names its attachment; the
+		// file itself lives on the data volume under attachments/user_<id>/.
+		`ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'`,
+		`ALTER TABLE notes ADD COLUMN attachment_sha256 TEXT`,
+		`ALTER TABLE notes ADD COLUMN attachment_mime TEXT`,
+		`ALTER TABLE notes ADD COLUMN attachment_size INTEGER`,
+		// Uploaded files may arrive before the note that names them, so the
+		// stored type is kept per file.
+		`CREATE TABLE IF NOT EXISTS attachments (sha256 TEXT PRIMARY KEY, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL)`,
 	}},
 }
 
@@ -120,10 +136,24 @@ type Note struct {
 	Pinned    bool
 	Archived  bool
 	UUID      string
+	// Kind is "text", "voice" or "ink". Voice and ink notes name an
+	// attachment; AttachmentAvailable is filled by the handler (file present).
+	Kind                string
+	AttachmentSHA       string
+	AttachmentMime      string
+	AttachmentAvailable bool
+}
+
+// Attachment names a voice recording or drawing by content hash.
+type Attachment struct {
+	SHA256 string `json:"sha256"`
+	Mime   string `json:"mime"`
+	Size   int64  `json:"size"`
 }
 
 // SyncNote is one note crossing the wire, keyed by a client-stable UUID
 // the sender mints offline. Bodies are immutable; resyncs deduplicate.
+// Kind and Attachment are optional (absent = text note, as in v1).
 type SyncNote struct {
 	UUID      string   `json:"uuid"`
 	Body      string   `json:"body"`
@@ -131,25 +161,145 @@ type SyncNote struct {
 	Location  string   `json:"location"`
 	Tags      []string `json:"tags"`
 	// UpdatedAt is the pull watermark (server clock). Push ignores it.
-	UpdatedAt string `json:"updated_at,omitempty"`
+	UpdatedAt  string      `json:"updated_at,omitempty"`
+	Kind       string      `json:"kind,omitempty"`
+	Attachment *Attachment `json:"attachment,omitempty"`
+	// AttachmentAvailable is set on pull when the note has an attachment:
+	// true when the file is stored on the server. Push ignores it.
+	AttachmentAvailable *bool `json:"attachment_available,omitempty"`
+}
+
+// MaxAttachmentSize caps one uploaded file (50 MB).
+const MaxAttachmentSize = 50 << 20
+
+var allowedAttachmentMimes = map[string]bool{
+	"audio/mp4": true, "audio/mpeg": true, "audio/aac": true, "audio/ogg": true,
+	"audio/webm": true, "audio/wav": true, "image/png": true,
+}
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// ValidSHA256 accepts exactly 64 lowercase hex characters, so the value is
+// safe to use as a file name.
+func ValidSHA256(s string) bool { return sha256Hex.MatchString(s) }
+
+// mimeAliases maps common non-standard names (the desktop's audio table
+// uses several) to the allowlisted type for the same format.
+var mimeAliases = map[string]string{
+	"audio/m4a": "audio/mp4", "audio/x-m4a": "audio/mp4",
+	"audio/mp3":  "audio/mpeg",
+	"audio/wave": "audio/wav", "audio/x-wav": "audio/wav",
+}
+
+// NormalizeMime lowercases a media type, drops parameters such as
+// codecs=opus and maps known aliases. It returns "" for a type outside the
+// attachment allowlist.
+func NormalizeMime(raw string) string {
+	mt, _, err := mime.ParseMediaType(raw)
+	if alias, ok := mimeAliases[mt]; ok {
+		mt = alias
+	}
+	if err != nil || !allowedAttachmentMimes[mt] {
+		return ""
+	}
+	return mt
+}
+
+// ValidateSyncNote checks the optional kind/attachment fields of a pushed
+// note and normalizes them in place. Voice notes carry audio, ink notes a
+// PNG; text notes carry no attachment.
+func ValidateSyncNote(n *SyncNote) error {
+	n.Kind = strings.TrimSpace(n.Kind)
+	if n.Kind == "" {
+		n.Kind = "text"
+	}
+	switch n.Kind {
+	case "text":
+		if n.Attachment != nil {
+			return fmt.Errorf("a text note cannot have an attachment")
+		}
+		return nil
+	case "voice", "ink":
+	default:
+		return fmt.Errorf("kind must be text, voice or ink")
+	}
+	a := n.Attachment
+	if a == nil {
+		return fmt.Errorf("a %s note needs an attachment", n.Kind)
+	}
+	a.SHA256 = strings.ToLower(strings.TrimSpace(a.SHA256))
+	if !ValidSHA256(a.SHA256) {
+		return fmt.Errorf("attachment sha256 must be 64 hex characters")
+	}
+	a.Mime = NormalizeMime(a.Mime)
+	if a.Mime == "" {
+		return fmt.Errorf("attachment type is not allowed")
+	}
+	if n.Kind == "voice" && !strings.HasPrefix(a.Mime, "audio/") {
+		return fmt.Errorf("a voice note needs an audio attachment")
+	}
+	if n.Kind == "ink" && a.Mime != "image/png" {
+		return fmt.Errorf("an ink note needs a PNG attachment")
+	}
+	if a.Size <= 0 || a.Size > MaxAttachmentSize {
+		return fmt.Errorf("attachment size must be 1 byte to 50 MB")
+	}
+	return nil
+}
+
+// RecordAttachment remembers an uploaded file's type and size.
+func RecordAttachment(sqldb *sql.DB, sha, mimeType string, size int64) error {
+	_, err := sqldb.Exec(`INSERT OR IGNORE INTO attachments (sha256, mime, size, created_at) VALUES (?, ?, ?, ?)`,
+		sha, mimeType, size, time.Now().UTC().Format(time.RFC3339))
+	return err
+}
+
+// AttachmentBytes is the total size of this account's stored files.
+func AttachmentBytes(sqldb *sql.DB) (int64, error) {
+	var n int64
+	err := sqldb.QueryRow(`SELECT COALESCE(SUM(size), 0) FROM attachments`).Scan(&n)
+	return n, err
+}
+
+// AttachmentMime returns the stored type of an uploaded file, falling back
+// to the type a note declared for it. ok is false when neither is known.
+func AttachmentMime(sqldb *sql.DB, sha string) (string, bool) {
+	var mt string
+	if sqldb.QueryRow(`SELECT mime FROM attachments WHERE sha256 = ?`, sha).Scan(&mt) == nil {
+		return mt, true
+	}
+	if sqldb.QueryRow(`SELECT attachment_mime FROM notes WHERE attachment_sha256 = ? AND attachment_mime IS NOT NULL LIMIT 1`, sha).Scan(&mt) == nil {
+		return mt, true
+	}
+	return "", false
 }
 
 // Push stores pushed notes, skipping UUIDs already present (first write
-// wins). Returns inserted and duplicate counts.
+// wins). Returns inserted and duplicate counts. Callers validate kind and
+// attachment with ValidateSyncNote first.
 func Push(sqldb *sql.DB, items []SyncNote) (inserted, dups int, err error) {
 	for _, in := range items {
 		in.UUID = strings.TrimSpace(in.UUID)
 		in.Body = strings.TrimSpace(in.Body)
-		if in.UUID == "" || in.Body == "" {
+		if in.Kind == "" {
+			in.Kind = "text"
+		}
+		// Voice notes may have no transcript and drawings no text; the
+		// attachment is the note then.
+		if in.UUID == "" || (in.Body == "" && in.Attachment == nil) {
 			continue
 		}
 		when := strings.TrimSpace(in.CreatedAt)
 		if _, perr := time.Parse(time.RFC3339, when); perr != nil {
 			when = time.Now().UTC().Format(time.RFC3339)
 		}
+		var sha, mt, size interface{}
+		if a := in.Attachment; a != nil {
+			sha, mt, size = a.SHA256, a.Mime, a.Size
+		}
 		res, rerr := sqldb.Exec(
-			`INSERT OR IGNORE INTO notes (created_at, body, location, created_via, uuid, updated_at) VALUES (?, ?, ?, 'sync', ?, ?)`,
-			when, in.Body, in.Location, in.UUID, when,
+			`INSERT OR IGNORE INTO notes (created_at, body, location, created_via, uuid, updated_at, kind, attachment_sha256, attachment_mime, attachment_size) VALUES (?, ?, ?, 'sync', ?, ?, ?, ?, ?, ?)`,
+			when, in.Body, in.Location, in.UUID, when, in.Kind, sha, mt, size,
 		)
 		if rerr != nil {
 			return inserted, dups, rerr
@@ -192,7 +342,7 @@ func Pull(sqldb *sql.DB, since string, limit int) ([]SyncNote, error) {
 		limit = 500
 	}
 	rows, err := sqldb.Query(
-		`SELECT uuid, body, created_at, location, updated_at FROM notes WHERE (? = '' OR updated_at > ?) AND COALESCE(archived, 0) = 0 ORDER BY updated_at LIMIT ?`,
+		`SELECT uuid, body, created_at, location, updated_at, kind, attachment_sha256, attachment_mime, attachment_size FROM notes WHERE (? = '' OR updated_at > ?) AND COALESCE(archived, 0) = 0 ORDER BY updated_at LIMIT ?`,
 		since, since, limit,
 	)
 	return collectPull(sqldb, rows, err)
@@ -204,7 +354,7 @@ func PullAfter(sqldb *sql.DB, after int64, limit int) ([]SyncNote, int64, error)
 	if limit <= 0 || limit > 500 {
 		limit = 500
 	}
-	rows, err := sqldb.Query(`SELECT uuid, body, created_at, location, updated_at FROM notes WHERE id > ? ORDER BY id LIMIT ?`, after, limit)
+	rows, err := sqldb.Query(`SELECT uuid, body, created_at, location, updated_at, kind, attachment_sha256, attachment_mime, attachment_size FROM notes WHERE id > ? ORDER BY id LIMIT ?`, after, limit)
 	items, err := collectPull(sqldb, rows, err)
 	if err != nil || len(items) == 0 {
 		return items, after, err
@@ -223,8 +373,17 @@ func collectPull(sqldb *sql.DB, rows *sql.Rows, err error) ([]SyncNote, error) {
 	var ids []string
 	for rows.Next() {
 		var n SyncNote
-		if rows.Scan(&n.UUID, &n.Body, &n.CreatedAt, &n.Location, &n.UpdatedAt) != nil {
+		var kind, sha, mt sql.NullString
+		var size sql.NullInt64
+		if rows.Scan(&n.UUID, &n.Body, &n.CreatedAt, &n.Location, &n.UpdatedAt, &kind, &sha, &mt, &size) != nil {
 			continue
+		}
+		// Text notes keep the v1 shape: no kind, no attachment.
+		if kind.String != "" && kind.String != "text" {
+			n.Kind = kind.String
+		}
+		if sha.Valid && sha.String != "" {
+			n.Attachment = &Attachment{SHA256: sha.String, Mime: mt.String, Size: size.Int64}
 		}
 		out = append(out, n)
 		ids = append(ids, n.UUID)
@@ -404,7 +563,7 @@ func List(sqldb *sql.DB, f Filter) ([]Note, int, error) {
 		dir = "ASC"
 	}
 	rows, err := sqldb.Query(
-		`SELECT DISTINCT n.id, n.created_at, n.body, n.location, n.pinned_at, n.archived, n.uuid FROM notes n LEFT JOIN note_tags nt ON nt.note_id = n.id LEFT JOIN tags t ON t.id = nt.tag_id `+
+		`SELECT DISTINCT n.id, n.created_at, n.body, n.location, n.pinned_at, n.archived, n.uuid, n.kind, n.attachment_sha256, n.attachment_mime FROM notes n LEFT JOIN note_tags nt ON nt.note_id = n.id LEFT JOIN tags t ON t.id = nt.tag_id `+
 			whereClause(where)+` `+strings.Replace(order, "DESC", dir, 1),
 		queryArgs...,
 	)
@@ -416,12 +575,13 @@ func List(sqldb *sql.DB, f Filter) ([]Note, int, error) {
 	var ids []int64
 	for rows.Next() {
 		var n Note
-		var pinned, uuid sql.NullString
-		if err := rows.Scan(&n.ID, &n.CreatedAt, &n.Body, &n.Location, &pinned, &n.Archived, &uuid); err != nil {
+		var pinned, uuid, kind, sha, mt sql.NullString
+		if err := rows.Scan(&n.ID, &n.CreatedAt, &n.Body, &n.Location, &pinned, &n.Archived, &uuid, &kind, &sha, &mt); err != nil {
 			return nil, 0, err
 		}
 		n.Pinned = pinned.Valid
 		n.UUID = uuid.String
+		n.Kind, n.AttachmentSHA, n.AttachmentMime = kind.String, sha.String, mt.String
 		out = append(out, n)
 		ids = append(ids, n.ID)
 	}

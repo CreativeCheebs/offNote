@@ -15,7 +15,10 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +37,9 @@ type Server struct {
 	DataDir string
 	Tmpl    *template.Template
 	Mux     *http.ServeMux
+	// AttachmentQuota caps the bytes of stored attachments per account
+	// (OFFNOTE_ATTACHMENT_QUOTA_MB, default 5 GB).
+	AttachmentQuota int64
 }
 
 func New(authDB *sql.DB, dataDir string) (*Server, error) {
@@ -46,7 +52,21 @@ func New(authDB *sql.DB, dataDir string) (*Server, error) {
 			}
 			return false
 		},
-		"add":      func(a, b int) int { return a + b },
+		"add": func(a, b int) int { return a + b },
+		// destType names a connection type in plain words.
+		"destType": func(t string) string {
+			switch t {
+			case "markdown":
+				return "Markdown folder"
+			case "obsidian":
+				return "Obsidian"
+			case "logseq":
+				return "Logseq"
+			case "affine":
+				return "AFFiNE"
+			}
+			return t
+		},
 		"dayLabel": func(createdAt string) string { return dayLabelAt(createdAt, time.Now()) },
 		"clock":    clockOf,
 		"urlquery": template.URLQueryEscaper,
@@ -120,6 +140,8 @@ func New(authDB *sql.DB, dataDir string) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{AuthDB: authDB, DataDir: dataDir, Tmpl: tmpl, Mux: http.NewServeMux()}
+	s.AttachmentQuota = attachmentQuotaFromEnv()
+	sweepStaleUploads(filepath.Join(dataDir, "attachments"))
 	s.routes()
 	return s, nil
 }
@@ -179,6 +201,14 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/devices/{id}", s.requireBrowserMutationAuth(s.apiRenameDevice))
 	m.HandleFunc("DELETE /api/devices/{id}", s.requirePairingAuth(s.apiRevokeDevice))
 	m.HandleFunc("DELETE /api/device/self", s.apiRevokeSelf)
+
+	// Account settings shared by every device (docs/ACCOUNT-SYNC-V2.md).
+	m.HandleFunc("GET /api/account/config", s.requireAuthJSON(s.apiGetAccountConfig))
+	m.HandleFunc("PUT /api/account/config", s.requireDeviceOrSameOrigin(accountGate, s.apiPutAccountConfig))
+	m.HandleFunc("POST /settings/transcription", s.requireAuth(s.settingsTranscription))
+	// Voice recordings and drawings. GET also answers HEAD.
+	m.HandleFunc("PUT /api/attachments/{sha256}", s.apiPutAttachment)
+	m.HandleFunc("GET /api/attachments/{sha256}", s.requireAuthJSON(s.apiGetAttachment))
 }
 
 //go:embed all:static
@@ -264,10 +294,14 @@ func (s *Server) requirePairingAuth(next func(http.ResponseWriter, *http.Request
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "same-origin request required"})
 			return
 		}
-		if rateLimitedBy(w, r, pairingIssueGate) {
-			return
-		}
-		s.requireAuthJSON(next)(w, r)
+		// Per account, not per address: clients behind one proxy or Docker
+		// bridge address must not lock each other out.
+		s.requireAuthJSON(func(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
+			if rateLimitedUser(w, u, pairingIssueGate) {
+				return
+			}
+			next(w, r, u, udb)
+		})(w, r)
 	}
 }
 
@@ -549,7 +583,7 @@ func (s *Server) filterFrom(r *http.Request, singleTag string) notes.Filter {
 // Version is shown on the About page and /api/version. Semantic versioning:
 // new features bump MINOR, fixes PATCH, breaking format changes MAJOR.
 // Change notes live in web/CHANGELOG.md.
-const Version = "1.3.0"
+const Version = "1.4.0"
 
 // loginGate is a per-IP fixed window for login and other sensitive actions.
 // bcrypt is deliberately slow, so unbounded guessing is also a CPU-DoS.
@@ -564,34 +598,94 @@ var syncGate = &loginGate{hits: map[string][]time.Time{}, limit: 60}
 var pairingIssueGate = &loginGate{hits: map[string][]time.Time{}, limit: 5}
 var pairingIssueUserGate = &loginGate{hits: map[string][]time.Time{}, limit: 10}
 
-func (g *loginGate) allow(ip string) bool {
+// allow records one hit for key (an IP or "user:<id>") and reports whether
+// it is under the per-minute limit. Keys with no recent hits are dropped,
+// and a large map is swept so one-off addresses cannot grow it forever.
+func (g *loginGate) allow(key string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := time.Now()
-	keep := g.hits[ip][:0]
-	for _, t := range g.hits[ip] {
+	if len(g.hits) > 1024 {
+		for k, times := range g.hits {
+			if len(times) == 0 || now.Sub(times[len(times)-1]) >= time.Minute {
+				delete(g.hits, k)
+			}
+		}
+	}
+	keep := g.hits[key][:0]
+	for _, t := range g.hits[key] {
 		if now.Sub(t) < time.Minute {
 			keep = append(keep, t)
 		}
 	}
 	if len(keep) >= g.limit {
-		g.hits[ip] = keep
+		g.hits[key] = keep
 		return false
 	}
-	g.hits[ip] = append(keep, now)
+	g.hits[key] = append(keep, now)
 	return true
 }
 
-func clientIP(r *http.Request) string {
-	if h := r.Header.Get("X-Forwarded-For"); h != "" {
-		if i := strings.Index(h, ","); i >= 0 {
-			return strings.TrimSpace(h[:i])
+// trustedProxies lists the reverse proxies (OFFNOTE_TRUSTED_PROXIES, a
+// comma list of IPs or CIDRs) whose X-Forwarded-For header is believed.
+// Empty means the header is ignored and the socket address is the client.
+var trustedProxies = parseTrustedProxies(os.Getenv("OFFNOTE_TRUSTED_PROXIES"))
+
+func parseTrustedProxies(raw string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
 		}
-		return strings.TrimSpace(h)
+		if p, err := netip.ParsePrefix(part); err == nil {
+			out = append(out, p.Masked())
+		} else if a, err := netip.ParseAddr(part); err == nil {
+			out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+		} else {
+			log.Printf("OFFNOTE_TRUSTED_PROXIES: ignoring an entry that is not an IP or CIDR")
+		}
 	}
+	return out
+}
+
+func isTrustedProxy(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	for _, p := range trustedProxies {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientIP is the socket peer, unless that peer is a trusted proxy: then
+// X-Forwarded-For is read right to left and the first address that is not
+// itself a trusted proxy is the client.
+func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if !isTrustedProxy(host) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop := strings.TrimSpace(hops[i])
+		if hop == "" {
+			continue
+		}
+		if !isTrustedProxy(hop) {
+			if _, err := netip.ParseAddr(hop); err == nil {
+				return hop
+			}
+			return host
+		}
 	}
 	return host
 }
@@ -606,6 +700,18 @@ func rateLimitedBy(w http.ResponseWriter, r *http.Request, g *loginGate) bool {
 	}
 	w.Header().Set("Retry-After", "60")
 	http.Error(w, "Too many attempts - wait a minute and try again.", http.StatusTooManyRequests)
+	return true
+}
+
+// rateLimitedUser limits a signed-in account, not an address: behind a
+// Docker bridge or proxy every client can share one address, and one busy
+// account must not lock the others out.
+func rateLimitedUser(w http.ResponseWriter, u auth.User, g *loginGate) bool {
+	if g.allow("user:" + strconv.FormatInt(u.ID, 10)) {
+		return false
+	}
+	w.Header().Set("Retry-After", "60")
+	writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Too many requests - wait a minute and try again."})
 	return true
 }
 
@@ -912,6 +1018,7 @@ func (s *Server) listData(r *http.Request, u auth.User, udb *sql.DB, f notes.Fil
 		f.Surprise = false
 	}
 	items, total, err := s.searchNotes(udb, &f, &data)
+	s.markListed(u.ID, items)
 	data.Filter, data.Notes, data.Total = f, items, total
 	data.HasMore = f.Offset+f.Limit < total
 	if err != nil {
@@ -977,6 +1084,7 @@ func (s *Server) partialNotes(w http.ResponseWriter, r *http.Request, u auth.Use
 		http.Error(w, "Could not load notes.", http.StatusInternalServerError)
 		return
 	}
+	s.markListed(u.ID, items)
 	data.Filter = f
 	if data.Error != "" {
 		// The htmx fragment has no error slot: log it server-side and serve
@@ -1050,22 +1158,39 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request, u auth.User, ud
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
+	s.renderSettings(w, r, u, udb, nil)
+}
+
+// renderSettings draws the Settings page from stored values; extra
+// overrides or adds keys (errors, values the user just typed).
+func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB, extra map[string]interface{}) {
 	setNoStore(w)
 	tags, _ := notes.TagCounts(udb)
 	baseURL, model := embedSettings(udb)
-	missing := notes.MissingCount(udb)
-	s.render(w, "settings.html", map[string]interface{}{
+	account, err := notes.GetAccountConfig(udb)
+	if err != nil {
+		account = notes.AccountConfig{}
+	}
+	data := map[string]interface{}{
 		"Title": "Settings",
 		"Theme": notes.GetSetting(udb, "theme", "system"),
 		"User":  u, "Tags": tags,
-		"PageSize":   notes.GetSetting(udb, "page_size", "20"),
-		"AutoTag":    notes.GetSetting(udb, "auto_tag", "1"),
-		"EmbedURL":   baseURL,
-		"EmbedModel": model,
-		"Missing":    missing,
-		"Saved":      r.URL.Query().Get("saved") == "1",
-		"Indexing":   r.URL.Query().Get("indexing") == "1",
-	})
+		"PageSize":     notes.GetSetting(udb, "page_size", "20"),
+		"AutoTag":      notes.GetSetting(udb, "auto_tag", "1"),
+		"EmbedURL":     baseURL,
+		"EmbedModel":   model,
+		"Missing":      notes.MissingCount(udb),
+		"Saved":        r.URL.Query().Get("saved") == "1",
+		"Indexing":     r.URL.Query().Get("indexing") == "1",
+		"VoiceSaved":   r.URL.Query().Get("voice") == "1" || r.URL.Query().Get("voice") == "newkey",
+		"VoiceNeedKey": r.URL.Query().Get("voice") == "newkey",
+		"Account":      account,
+		"Destinations": notes.SummarizeAccount(account.YAML),
+	}
+	for k, v := range extra {
+		data[k] = v
+	}
+	s.render(w, "settings.html", data)
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
@@ -1085,12 +1210,8 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request, u auth.Use
 	embedURL := strings.TrimSpace(r.FormValue("embed_url"))
 	embedModel := strings.TrimSpace(r.FormValue("embed_model"))
 	if err := checkEmbedURL(embedURL); err != nil {
-		tags, _ := notes.TagCounts(udb)
-		s.render(w, "settings.html", map[string]interface{}{
-			"Title": "Settings", "User": u, "Tags": tags,
-			"PageSize": strconv.Itoa(size), "AutoTag": auto,
-			"EmbedURL": embedURL, "EmbedModel": embedModel,
-			"Missing": notes.MissingCount(udb), "Error": err.Error(),
+		s.renderSettings(w, r, u, udb, map[string]interface{}{
+			"EmbedURL": embedURL, "EmbedModel": embedModel, "Error": err.Error(),
 		})
 		return
 	}
@@ -1186,8 +1307,8 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 // Sync hub: devices push their outbox rows (deduped by client UUID) and
 // pull everything newer than their watermark. Bodies are immutable, so
 // first-write-wins is conflict-free; archive/pin/searches stay local.
-func (s *Server) apiSyncPush(w http.ResponseWriter, r *http.Request, _ auth.User, udb *sql.DB) {
-	if rateLimitedBy(w, r, syncGate) {
+func (s *Server) apiSyncPush(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
+	if rateLimitedUser(w, u, syncGate) {
 		return
 	}
 	var in struct {
@@ -1197,6 +1318,14 @@ func (s *Server) apiSyncPush(w http.ResponseWriter, r *http.Request, _ auth.User
 		writeJSON(w, 400, map[string]string{"error": "send up to 500 notes as {notes: [...]}"})
 		return
 	}
+	// Validate the whole batch first so a bad note is reported, never
+	// silently skipped, and nothing is stored from a rejected batch.
+	for i := range in.Notes {
+		if err := notes.ValidateSyncNote(&in.Notes[i]); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error(), "uuid": in.Notes[i].UUID})
+			return
+		}
+	}
 	inserted, dups, err := notes.Push(udb, in.Notes)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "could not store notes"})
@@ -1205,8 +1334,8 @@ func (s *Server) apiSyncPush(w http.ResponseWriter, r *http.Request, _ auth.User
 	writeJSON(w, 200, map[string]interface{}{"inserted": inserted, "duplicates": dups})
 }
 
-func (s *Server) apiSyncPull(w http.ResponseWriter, r *http.Request, _ auth.User, udb *sql.DB) {
-	if rateLimitedBy(w, r, syncGate) {
+func (s *Server) apiSyncPull(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
+	if rateLimitedUser(w, u, syncGate) {
 		return
 	}
 	limit := intQuery(r.URL.Query().Get("limit"), 500)
@@ -1224,6 +1353,7 @@ func (s *Server) apiSyncPull(w http.ResponseWriter, r *http.Request, _ auth.User
 		if items == nil {
 			items = []notes.SyncNote{}
 		}
+		s.markPulled(u.ID, items)
 		writeJSON(w, 200, map[string]interface{}{"notes": items, "next_cursor": strconv.FormatInt(next, 10)})
 		return
 	}
@@ -1235,6 +1365,7 @@ func (s *Server) apiSyncPull(w http.ResponseWriter, r *http.Request, _ auth.User
 	if items == nil {
 		items = []notes.SyncNote{}
 	}
+	s.markPulled(u.ID, items)
 	writeJSON(w, 200, map[string]interface{}{"notes": items})
 }
 
@@ -1323,7 +1454,9 @@ func (s *Server) apiRenameDevice(w http.ResponseWriter, r *http.Request, u auth.
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid device ID"})
 		return
 	}
-	var in struct { Label string `json:"label"` }
+	var in struct {
+		Label string `json:"label"`
+	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "send {label}"})
 		return
@@ -1372,6 +1505,7 @@ func (s *Server) apiNotes(w http.ResponseWriter, r *http.Request, u auth.User, u
 		writeJSON(w, 500, map[string]string{"error": "could not load notes"})
 		return
 	}
+	s.markListed(u.ID, items)
 	out := map[string]interface{}{"items": items, "total": total, "mode": f.Mode}
 	if data.Error != "" {
 		log.Printf("search notice for %s: %s", u.Username, data.Error)

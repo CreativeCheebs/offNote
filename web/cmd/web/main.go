@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"offnote-web/internal/auth"
 	"offnote-web/internal/handler"
@@ -46,5 +47,13 @@ func main() {
 		log.Fatalf("templates: %v", err)
 	}
 	log.Printf("offnote web on %s (data %s)", addr, dataDir)
-	log.Fatal(http.ListenAndServe(addr, srv.Mux))
+	// No WriteTimeout: audio downloads may be long. Uploads get their own
+	// read deadline in the attachment handler.
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           srv.Mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	log.Fatal(httpSrv.ListenAndServe())
 }

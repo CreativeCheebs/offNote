@@ -2,24 +2,36 @@
 {{template "header" .}}
 <main class="wrap narrow" id="main">
   <h1>About Offnote web</h1>
-  <p class="lede">Quick-capture notes, kept on your own server. Version <strong>{{.Version}}</strong> — semantic versioning: new features bump the minor, fixes the patch.</p>
+  <p class="lede">Quick-capture notes, kept on your own server. Version {{.Version}}</p>
   <h2>What it is</h2>
-  <p class="lede">One inbox for thoughts that sync in from your devices: read, filter, search by words or by meaning, pin what matters, archive what is done. No streaks, no badges, no overdue counters — a bad week is not evidence of failure. You can capture notes here or in the apps, and they sync. Pins, archive and saved searches are this web view's own organization.</p>
+  <p class="lede">One place for thoughts that come in from your devices: read, filter, search, pin what matters, archive what is done. No streaks, no badges, no overdue counters. You can write notes here or in the apps, and they sync.</p>
+  <h2>What's new in 1.4</h2>
+  <ul class="lede">
+    <li>Web, desktop and phone now share one account and the same settings.</li>
+    <li>Sign in a phone by scanning a short code from Settings.</li>
+    <li>Settings shows your destinations and lets you set up voice to text.</li>
+    <li>Voice notes and drawings show up here, and you can play recordings.</li>
+    <li>Stronger protection for your keys, storage and sign-in.</li>
+  </ul>
   <h2>Your data</h2>
-  <p class="lede">Everything lives in SQLite on this server: one database per user, plus a shared login database. An export downloads every note with its tags, dates, places and archive flags as JSON. Backups are the server owner's job — ask yours when the last one ran.</p>
-  <h2>Open questions for the owner</h2>
-  <p class="lede">These need a human decision; nothing here is settled by code.</p>
+  <p class="lede">Your notes are stored on your own server. Download a full copy any time from Settings &gt; Your data.</p>
+  <h2>Decisions we're still making</h2>
+  <p class="lede">Until these are decided, things keep working as they do today.</p>
   <ol class="lede">
-    <li>Should reminders ever cross devices (web, Android, desktop), or stay per-device?</li>
-    <li>Which transcription and embeddings providers are acceptable, and who runs or pays for them? (This decides meaning search and voice notes.)</li>
-    <li>Data retention: keep everything forever, or offer auto-archive ages for a ten-year hoard?</li>
-    <li>Export promise: is one-click full backup the contract, and does it include attachments?</li>
-    <li>Is web capture official, and should pin, archive and saved searches stay local to each web view?</li>
-    <li>Stay invite-only after the first account, or leave registration open to anyone on the network?</li>
-    <li>TLS story for this server: put TLS in front, or accept cleartext on the home network? (Decides whether sign-in cookies can be locked down.)</li>
-    <li>Backups: named volume plus manual dumps, a host bind-mount, or in-app one-click export as the promise?</li>
+    <li>Keep the name Offnote? Another app already uses it.</li>
+    <li>Should notes written on the web also be sent to AFFiNE? Today they are not.</li>
+    <li>Should the server turn a voice note into text when the phone could not?</li>
+    <li>Editing, deleting and pinning notes on every device is planned for later. Is that the right order?</li>
+    <li>Should drawings follow the phone's "Sync audio recordings" switch too? Today they always upload.</li>
+    <li>When a second PC gets notes, should every PC also save its own Markdown copies?</li>
+    <li>Which voice-to-text and smarter-search services are fine to use, and who runs or pays for them?</li>
+    <li>Should reminders show on every device, or only on the one that made them?</li>
+    <li>Should pins, the archive and saved searches stay on the web only, or show on every device?</li>
+    <li>Keep every note forever, or offer to archive old ones automatically?</li>
+    <li>Should the full download also include voice recordings and drawings?</li>
+    <li>Should new people be able to create an account here, or only by invitation?</li>
+    <li>Should this server require a secure (https) connection, even at home?</li>
+    <li>How should backups work: manual copies, a folder on the server, or the download button?</li>
   </ol>
-  <h2>Debate record</h2>
-  <p class="lede">This interface was argued into shape by an ADHD therapist, a UI/UX designer, a professional hoarder, a simplicity guardian and a security auditor. Their full rounds live in the repository under <code>web/docs/</code>.</p>
 </main>
 {{template "foot" .}}

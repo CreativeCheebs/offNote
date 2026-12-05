@@ -245,6 +245,7 @@ a { color: var(--primary); }
 }
 .btn:hover { box-shadow: var(--shadow-2); }
 .btn:active { box-shadow: none; }
+.btn[hidden] { display: none; }
 .btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .btn.ghost { background: transparent; border-color: var(--outline); color: var(--primary); box-shadow: none; }
 .btn.ghost:hover { background: var(--state-hover); box-shadow: none; }
@@ -592,7 +593,7 @@ a { color: var(--primary); }
   background: var(--surface-lowest); color: var(--on-surface);
   font: 14px var(--sans); min-height: 44px; padding: 8px 12px; max-width: 220px;
 }
-.settingsform input[type="url"], .settingsform input[type="text"] {
+.settingsform input[type="url"], .settingsform input[type="text"], .settingsform input[type="password"] {
   border: 1px solid var(--outline); border-radius: var(--radius-sm);
   background: var(--surface-lowest); color: var(--on-surface);
   font: 14px var(--sans); min-height: 44px; padding: 8px 12px; max-width: 420px; width: 100%;
@@ -616,11 +617,21 @@ a { color: var(--primary); }
 }
 .device-list { display: grid; gap: var(--s2); padding: 0; margin: var(--s3) 0 0; list-style: none; }
 .device-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.pair-panel { margin-top: var(--s3); }
+/* The QR stays black on white in both themes so every camera reads it. */
+.pair-qr { width: 100%; max-width: 240px; background: #ffffff; border-radius: var(--radius-sm); line-height: 0; }
+.pair-qr svg { width: 100%; height: auto; display: block; }
+.dest-list { padding-left: 18px; margin: 0 0 var(--s3); display: grid; gap: 4px; }
+/* voice notes and drawings in the timeline */
+.attachment { display: grid; gap: var(--s1, 4px); margin: 0 0 var(--s2); }
+.attachment audio { width: 100%; max-width: 420px; }
+.kindflag { font-size: 12px; font-weight: 600; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing: .06em; }
+.inkimg { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #ffffff; }
 
 /* about */
 .wrap.narrow h2 { margin-top: var(--s8); }
 .wrap.narrow h1 + p + h2 { margin-top: var(--s8); }
-.wrap.narrow ol.lede { padding-left: 22px; display: grid; gap: var(--s2); }
+.wrap.narrow ol.lede, .wrap.narrow ul.lede { padding-left: 22px; display: grid; gap: var(--s2); }
 .wrap.narrow code {
   background: var(--surface-container-high); border-radius: 6px;
   padding: 1px 6px; font-size: 13px;

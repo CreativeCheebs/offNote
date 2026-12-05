@@ -1,8 +1,14 @@
 # Offnote web changelog
 
-## Unreleased
+## 1.4.0
 
 - Simplify the timeline sidebar and account settings, and fix nested forms that interfered with filters and note actions.
+- Shared account settings: `GET`/`PUT /api/account/config` keeps connections, routing and voice-to-text in step across devices, with revisions so one device cannot silently overwrite another.
+- Settings → Sign in a phone shows a small one-time QR (server address + 10-minute code), drawn locally with a vendored QR generator.
+- Settings shows Destinations (read-only) and Voice to text (address, model, write-only API key) from the shared settings.
+- Voice notes and drawings sync: `PUT`/`GET`/`HEAD /api/attachments/{sha256}` (up to 50 MB, hash-checked); the timeline plays audio and shows drawings, or says "Audio not uploaded yet".
+- About lists the feature decisions waiting for the owner.
+- Hardening: per-account attachment quota (`OFFNOTE_ATTACHMENT_QUOTA_MB`, default 5 GB), upload limits and timeouts, per-account rate limits, `X-Forwarded-For` trusted only from `OFFNOTE_TRUSTED_PROXIES`, and browser sessions no longer receive tokens or API keys from `/api/account/config`.
 
 ## 1.3.0
 
