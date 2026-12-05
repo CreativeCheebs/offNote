@@ -676,3 +676,91 @@ a { color: var(--primary); }
     scroll-behavior: auto !important;
   }
 }
+
+/* ==== desktop polish pass ==== */
+/* Type scale used by the additions below. */
+:root { --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --bottomnav-h: 64px; }
+
+kbd {
+  font: 600 11px/1 var(--sans); padding: 2px 6px; border-radius: 6px;
+  background: var(--surface-container-high); color: var(--on-surface-variant);
+  border: 1px solid var(--border); border-bottom-width: 2px;
+}
+.kbdhint { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Where you are: current page in the header, same pill as the sidebar. */
+.topbar nav a[aria-current="page"] { background: var(--primary-container); color: var(--on-primary-container); font-weight: 600; }
+
+/* Quick capture: obvious at rest, roomier once you are in it. */
+.composer { border: 1.5px solid var(--outline); box-shadow: var(--shadow-1); }
+.composer textarea { min-height: 48px; }
+.composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-container), var(--shadow-2); }
+.composer:focus-within textarea, .composer.has-text textarea { min-height: 112px; }
+.composer .toolbar { margin-top: var(--s3); }
+
+/* Search pill gets the same visible focus as the composer. */
+.searchpill:focus-within { outline: 0; box-shadow: 0 0 0 3px var(--primary-container); background-color: var(--surface-container-highest); }
+.filterbar { scroll-margin-top: calc(var(--topbar-h) + 16px); }
+.layout > .main { scroll-margin-top: var(--topbar-h); }
+
+/* Cards: calmer rhythm, readable timestamps, actions findable without hover. */
+.note { padding: 16px 20px 10px; }
+.notelist { gap: var(--s3); }
+.notemeta { font-size: 13px; line-height: 18px; }
+.notemeta time { color: var(--on-surface-variant); }
+@media (hover: hover) {
+  .noteactions { opacity: .55; }
+  .note:hover .noteactions, .note:focus-within .noteactions { opacity: 1; }
+}
+.dayhead { font-size: 13px; text-transform: none; padding: 10px 0 6px; }
+.dayhead::after { content: ""; display: block; height: 1px; background: var(--border); margin-top: 6px; opacity: .6; }
+.pins > .dayhead::after { display: none; }
+
+/* Voice notes and drawings sit in a tidy tray inside the card. */
+.attachment {
+  background: var(--surface-container-low); border-radius: var(--radius-sm);
+  padding: 10px 12px; gap: var(--s2);
+}
+.attachment audio { width: 100%; max-width: 480px; height: 40px; }
+.inkimg { display: block; max-height: 240px; width: auto; object-fit: contain; }
+.attachment .hint { margin: 0; }
+
+/* Calm empty state. */
+.empty { padding: 56px 24px 64px; }
+.empty h2 { font-size: 17px; }
+.empty p { color: var(--on-surface-variant); }
+
+/* Wide desktops: a little more air, same reading measure. */
+@media (min-width: 1200px) {
+  .wrap { max-width: 1120px; padding-top: 32px; }
+  .layout { column-gap: 40px; }
+  .layout.multi { grid-template-columns: 248px minmax(0, 1fr); }
+  .layout:not(.multi) { grid-template-columns: 248px minmax(0, 700px); }
+}
+
+/* ---- phone-width: bottom bar (Search / Notes / Settings) like the phone app ---- */
+.bottomnav { display: none; }
+@media (max-width: 700px) {
+  .topbar nav, .topbar .user, .topbar > form, .iconbtn { display: none; }
+  .phonelinks { display: flex; gap: var(--s1); flex-wrap: wrap; margin-bottom: var(--s3); }
+  .phonelinks a { padding: 8px 12px; border-radius: var(--r-pill); color: var(--on-surface-variant); text-decoration: none; font-size: 14px; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center; }
+  .phonelinks a:hover { background: var(--state-hover); }
+  .wrap { padding-bottom: calc(var(--bottomnav-h) + 32px + env(safe-area-inset-bottom, 0px)); }
+  .toast-region { bottom: calc(var(--bottomnav-h) + 16px + env(safe-area-inset-bottom, 0px)); }
+  .bottomnav {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    height: calc(var(--bottomnav-h) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--surface-container); border-top: 1px solid var(--border);
+  }
+  .bottomnav a {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    color: var(--on-surface-variant); text-decoration: none; font-size: 12px; font-weight: 600;
+    min-width: 0; border-radius: 0;
+  }
+  .bottomnav svg { width: 24px; height: 24px; fill: currentColor; padding: 2px 18px; box-sizing: content-box; border-radius: var(--r-pill); }
+  .bottomnav a[aria-current="page"] { color: var(--on-primary-container); }
+  .bottomnav a[aria-current="page"] svg { background: var(--primary-container); }
+  .bottomnav a:focus-visible { outline-offset: -4px; }
+  .sidebar { scroll-margin-top: 0; }
+}

@@ -73,6 +73,30 @@ updates from F-Droid, a fresh Android screenshot for the product site, and find 
 - [ ] **D. Edit, delete, pin everywhere** (owner: later). Needs Room v6
   migration, server edit/delete semantics and Qt handling.
 
+## Offnote for Windows, no server needed (owner request 2026-12-05, next step)
+
+Goal: one Windows installer for people without a hosted server. It installs the
+Qt quick-capture app and the web app as a native-feeling desktop app.
+
+- [ ] Build the Go web server as a Windows exe (it is pure Go: modernc sqlite, no
+      CGO, so `GOOS=windows` works without Docker).
+- [ ] A window instead of a browser tab: a small host app with WebView2 (built
+      into Windows 10/11) pointing at the local server. Alternative: a
+      Qt WebEngine window inside the Qt app (larger install).
+- [ ] The local server also does sync and sign-in for phones (same API). The
+      first run asks where to keep data; default `%LOCALAPPDATA%\Offnote\data`,
+      changeable later in Settings (move the data with the app stopped).
+- [ ] Phones on the same Wi-Fi or tailnet sign in with the same QR. Windows
+      Firewall prompt on first run; listen on the LAN only when the owner turns
+      "Let my phone sync with this PC" on (off = 127.0.0.1 only).
+- [ ] Starts with Windows (tray icon: Open, Quit), single instance, logs without
+      note text.
+- [ ] Installer: extend the existing NSIS script (`makensis` must be installed)
+      or WiX MSI; per-user install, Start menu, uninstall keeps data unless
+      ticked. Code signing via SignPath later.
+- [ ] Decide: when a hosted server exists, the desktop app signs in to it
+      instead of running its own (one account = one server).
+
 ## Baseline (done 2026-11-29, verified)
 
 Qt ctest 2/2 and stub sidecar test pass. Android: 66 unit tests, assemble and

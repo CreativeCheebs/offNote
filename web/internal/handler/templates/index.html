@@ -5,21 +5,21 @@
   <div class="layout{{if gt .Columns 1}} multi{{end}}">
     <h1 class="timeline-title">{{if eq .ViewName "archive"}}Archive{{else if eq .ViewName "inbox"}}Untagged{{else}}Timeline{{end}}</h1>
     <form class="composer" id="composer" action="/notes" method="post">
-      <textarea name="body" rows="1" placeholder="Take a note… #tags file it" aria-label="New note" required>{{.Draft}}</textarea>
+      <textarea name="body" rows="1" placeholder="Write a note… add #tags to file it" aria-label="New note" required>{{.Draft}}</textarea>
       <p class="tagpreview" aria-live="polite" hidden>Files to <span class="tagchips"></span></p>
       <div class="toolbar">
         <details class="addplace">
           <summary>Add place</summary>
           <input type="text" name="location" placeholder="Place" aria-label="Place" value="{{.DraftLocation}}">
         </details>
-        <span class="kbdhint">Ctrl+Enter</span>
+        <span class="kbdhint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves · <kbd>Esc</kbd> leaves</span>
         <button class="btn" type="submit">Save</button>
       </div>
     </form>
     <aside class="sidebar" aria-label="Sidebar" id="sidebar">
       <details class="sidepanel" id="sidepanel" open>
       <summary>Tags &amp; filters</summary>
-      <nav class="phonelinks" aria-label="Pages"><a href="/">Notes</a><a href="/map">Map</a><a href="/about">About</a></nav>
+      <nav class="phonelinks" aria-label="Pages"><a href="/map">Map</a><a href="/about">About</a></nav>
       <section class="sideblock" aria-label="Views">
       <nav class="viewlinks" aria-label="Views">
         <a href="/" {{if and (eq .ViewName "") (eq .Single "")}}class="active" aria-current="page"{{end}}>Timeline</a>
@@ -36,7 +36,7 @@
       <div class="tags-scroll">
       {{range .Tags}}
       <label class="tagrow">
-        <input type="checkbox" form="filters" name="tag" value="{{.Name}}" {{if isChecked $.Filter.Tags .Name}}checked{{end}} onchange="this.form.requestSubmit()">
+        <input type="checkbox" form="filters" name="tag" value="{{.Name}}" {{if isChecked $.Filter.Tags .Name}}checked{{end}} data-autosubmit>
         <span class="tagname">#{{.Name}}</span>
         <span class="tagcount">{{.Count}}</span>
         <a class="newwin" href="/tag/{{urlquery .Name}}" target="_blank" rel="noopener" title="Open #{{.Name}} in a new window" aria-label="Open tag {{.Name}} in a new window">↗</a>
@@ -112,10 +112,10 @@
         {{end}}
       </div>
       {{end}}
-      <div class="filterbar">
+      <div class="filterbar" id="search">
         <form id="filters" action="/" method="get">
           {{if .Filter.Date}}<input type="hidden" name="date" value="{{.Filter.Date}}">{{end}}
-          <div class="searchpill"><input type="search" name="q" placeholder="Search notes" value="{{.Filter.Query}}" aria-label="Search notes"></div>
+          <div class="searchpill"><input type="search" name="q" placeholder="Search notes (press /)" value="{{.Filter.Query}}" aria-label="Search notes"></div>
           <button class="vh" type="submit">Search</button>
         </form>
         <details class="more" {{if .Filter.Near}}open{{end}}>
@@ -171,4 +171,5 @@
   {{if .UndoID}}<div class="toast-region"><div class="toast undo" role="status" data-ms="8000">Archived.
     <form action="/notes/{{.UndoID}}/unarchive" method="post"><button type="submit">Undo</button></form></div></div>{{end}}
 </main>
+{{template "bottomnav" "notes"}}
 {{template "foot" .}}

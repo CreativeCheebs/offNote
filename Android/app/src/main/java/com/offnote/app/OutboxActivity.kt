@@ -27,6 +27,9 @@ class OutboxActivity : ComponentActivity() {
     companion object {
         /** Set when the launcher opened the list directly ("Open app to: Notes"). */
         const val EXTRA_AS_HOME = "as_home"
+
+        /** Set by the bottom-bar Search button: open with the search field focused. */
+        const val EXTRA_FOCUS_SEARCH = "focus_search"
     }
 
     private val rows = mutableStateListOf<NoteListItem>()
@@ -45,6 +48,7 @@ class OutboxActivity : ComponentActivity() {
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_AS_HOME, false)) {
             requestNotificationPermissionIfNeeded()
         }
+        val focusSearch = savedInstanceState == null && intent.getBooleanExtra(EXTRA_FOCUS_SEARCH, false)
         setContent {
             var playingId by remember { mutableStateOf<Long?>(null) }
             OffnoteAppTheme {
@@ -56,6 +60,7 @@ class OutboxActivity : ComponentActivity() {
                         )
                     },
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    focusSearchOnStart = focusSearch,
                     playingId = playingId,
                     onTogglePlay = { id -> togglePlay(id) { playingId = it } },
                     inkThumbnail = { thumbnails[it.id] },

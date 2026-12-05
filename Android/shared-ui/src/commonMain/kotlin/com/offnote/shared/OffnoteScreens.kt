@@ -24,14 +24,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -286,6 +284,8 @@ fun CaptureScreen(
     onSave: (String) -> Boolean,
     onSettings: () -> Unit,
     onOutbox: () -> Unit,
+    /** Bottom bar Search: the host opens the notes list with the search field focused. */
+    onSearch: () -> Unit = {},
     status: String = "",
     isSaveKey: (KeyEvent) -> Boolean = { false },
     isDismissKey: (KeyEvent) -> Boolean = { false },
@@ -403,38 +403,6 @@ fun CaptureScreen(
                         }
                     }
                 },
-                actions = {
-                    if (mode == "text" && showNotesButton) {
-                        IconButton(onClick = onOutbox) {
-                            BadgedBox(
-                                badge = {
-                                    if (waitingCount > 0) {
-                                        Badge(
-                                            containerColor = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.size(6.dp),
-                                        )
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.List,
-                                    contentDescription = if (waitingCount > 0) "Notes, some not sent yet" else "Notes",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    if (mode == "text" && showSettings) {
-                        // Gear icon (not text): the standard M3 settings affordance.
-                        IconButton(onClick = onSettings) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surface,
@@ -447,8 +415,12 @@ fun CaptureScreen(
         // the on-screen keyboard; the field's weight() shrinks to fit.
         // consumeWindowInsets: the keyboard inset must not stack on the
         // Scaffold's own bottom (navigation bar) inset.
+        // The bottom bar is the last item of this column, so it rides directly
+        // on top of the keyboard and the field above it shrinks to fit.
+        val showBottomBar = mode == "text" && showNotesButton && showSettings
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         Column(
-            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (status.isNotBlank()) {
@@ -584,7 +556,7 @@ fun CaptureScreen(
                                     Button(
                                         onClick = { doSave() },
                                         enabled = note.isNotBlank(),
-                                        modifier = Modifier.height(44.dp),
+                                        modifier = Modifier.height(48.dp),
                                         shape = CircleShape,
                                     ) { Text("Save", style = MaterialTheme.typography.labelLarge) }
                                 }
@@ -607,6 +579,16 @@ fun CaptureScreen(
                     }
                 }
             }
+        }
+        if (showBottomBar) {
+            OffnoteBottomBar(
+                onSearch = onSearch,
+                onNotes = onOutbox,
+                onSettings = onSettings,
+                waitingCount = waitingCount,
+                windowInsets = WindowInsets(0),
+            )
+        }
         }
     }
 }

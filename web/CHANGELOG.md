@@ -1,5 +1,12 @@
 # Offnote web changelog
 
+## 1.5.0
+
+- Desktop polish: the capture box is clearer and focused on arrival, with Ctrl/Cmd+Enter to save and Esc to leave; `/` jumps to search and Esc clears it.
+- New Search / Notes / Settings navigation matching the phone app: in the header on desktop, as a bottom bar on narrow screens; the current page is marked.
+- Cards: readable times (for example "Dec 5, 2:03 PM"), voice player and drawings in a tidy tray, note actions always faintly visible.
+- Clearer focus rings, calmer spacing and empty state, a bit more room on wide screens. Tag filters no longer use an inline script.
+
 ## 1.4.2
 
 - Settings: Export notes downloads one SQLite file with your notes and voice recordings (no passwords, sessions or saved keys).

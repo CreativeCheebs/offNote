@@ -101,6 +101,51 @@
     if (target) { e.preventDefault(); target.focus(); }
   });
 
+  // Tag checkboxes in the sidebar apply as soon as they change.
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t && t.matches && t.matches("input[data-autosubmit]") && t.form) t.form.requestSubmit();
+  });
+
+  // Search box: Esc clears it first, then leaves it.
+  document.addEventListener("keydown", function (e) {
+    var t = e.target;
+    if (e.key !== "Escape" || !t || !t.matches || !t.matches("#filters input[name=q]")) return;
+    if (t.value !== "") t.value = "";
+    else t.blur();
+  });
+
+  // The Search link (/#search) lands in the search box. A plain visit to the
+  // timeline on a roomy screen starts in the composer, so capture is one
+  // keystroke away.
+  function initFocus() {
+    var q = $("#filters input[name=q]");
+    if (window.location.hash === "#search" && q) { q.focus(); return; }
+    var ta = $("#composer textarea");
+    var url = new URL(window.location.href);
+    var plain = !window.location.hash && !url.search.replace(/[?&](saved|archived)=[^&]*/g, "");
+    var roomy = window.matchMedia && window.matchMedia("(min-width: 861px) and (hover: hover)").matches;
+    if (ta && plain && roomy && !document.activeElement.matches("input,textarea")) ta.focus({ preventScroll: true });
+  }
+  window.addEventListener("hashchange", function () {
+    var q = $("#filters input[name=q]");
+    if (window.location.hash === "#search" && q) q.focus();
+  });
+
+  // Readable times: "2026-12-05 14:03:22" becomes "Dec 5, 14:03" in the
+  // reader's own format. The text is only re-labelled, never time-zone shifted.
+  function initTimes() {
+    var re = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/;
+    document.querySelectorAll("time[datetime]").forEach(function (el) {
+      var m = re.exec(el.textContent.trim());
+      if (!m) return;
+      var d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+      el.title = el.textContent.trim();
+      el.textContent = d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }) +
+        ", " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    });
+  }
+
   // Sidebar: always open on wide screens, a collapsed "Tags & filters"
   // disclosure on narrow ones.
   function initSidepanel() {
@@ -273,10 +318,14 @@
     }
   });
 
+  document.body && document.body.addEventListener("htmx:afterSwap", initTimes);
+
   function init() {
     initToasts();
     initComposer();
     initSidepanel();
+    initTimes();
+    initFocus();
     initLinkedDevices();
     initPairing();
   }

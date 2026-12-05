@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.0
+
+- New note and Notes screens now have a bottom bar: Search, Notes, Settings, within thumb reach and above the keyboard.
+- Search opens the notes list with the search box ready to type.
+- Notes screen: Settings moved from the search box to the bottom bar; calmer empty-list message.
+- Save button is a little taller (48dp) for easier tapping.
+
 ## 1.9.2
 
 - Settings → More → Export notes saves all notes, recordings and drawings as one SQLite file.

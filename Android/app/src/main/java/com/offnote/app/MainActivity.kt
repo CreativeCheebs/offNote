@@ -130,6 +130,11 @@ class MainActivity : ComponentActivity() {
                         if (!isTaskRoot) finish()
                         else startActivity(Intent(this, OutboxActivity::class.java))
                     },
+                    onSearch = {
+                        startActivity(
+                            Intent(this, OutboxActivity::class.java).putExtra(OutboxActivity.EXTRA_FOCUS_SEARCH, true),
+                        )
+                    },
                     status = voiceStatus,
                     // Voice mode
                     micPermissionGranted = micGranted,

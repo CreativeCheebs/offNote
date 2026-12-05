@@ -20,12 +20,13 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -57,6 +58,8 @@ fun NotesScreen(
     items: List<NoteListItem>,
     onNewNote: () -> Unit,
     onSettings: () -> Unit,
+    /** Open with the search field focused and the keyboard up (bottom-bar Search from capture). */
+    focusSearchOnStart: Boolean = false,
     playingId: Long? = null,
     onTogglePlay: (Long) -> Unit = {},
     /** Drawing notes: the host's decoded picture, or null to show an icon. */
@@ -64,6 +67,17 @@ fun NotesScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocus = remember { FocusRequester() }
+    fun focusSearch() {
+        runCatching { searchFocus.requestFocus() }
+        keyboardController?.show()
+    }
+    LaunchedEffect(Unit) {
+        if (focusSearchOnStart) {
+            withFrameNanos { }
+            focusSearch()
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(NotesFilter.ALL) }
     var expanded by remember { mutableStateOf(emptySet<Long>()) }
@@ -80,7 +94,21 @@ fun NotesScreen(
         filterNotes(notes, query, activeFilter).sortedByDescending { it.createdAt }
     }
 
+    // Notes still on their way (waiting or failed): a dot on the Notes item, no counts.
+    val hasUnsent = remember(notes) { notes.any { it.failed || it.status == "Waiting" || it.status == "Not sent" } }
+
     Scaffold(
+        // imePadding: the bar and button stay above the keyboard while searching.
+        modifier = Modifier.imePadding(),
+        bottomBar = {
+            OffnoteBottomBar(
+                onSearch = { focusSearch() },
+                onNotes = {},
+                onSettings = onSettings,
+                notesSelected = true,
+                waitingCount = if (hasUnsent) 1 else 0,
+            )
+        },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onNewNote,
@@ -93,14 +121,14 @@ fun NotesScreen(
             Modifier.fillMaxSize().padding(padding),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Rounded search bar with the settings button inside it.
+            // Rounded search bar; Settings lives in the bottom bar.
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp).heightIn(min = 52.dp),
             ) {
                 Row(
-                    Modifier.padding(start = 16.dp, end = 4.dp),
+                    Modifier.padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -116,7 +144,7 @@ fun NotesScreen(
                             focusManager.clearFocus()
                             keyboardController?.hide()
                         }),
-                        modifier = Modifier.weight(1f).semantics { contentDescription = "Search your notes" },
+                        modifier = Modifier.weight(1f).focusRequester(searchFocus).semantics { contentDescription = "Search your notes" },
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (query.isEmpty()) {
@@ -134,13 +162,6 @@ fun NotesScreen(
                         IconButton(onClick = { query = "" }) {
                             Icon(Icons.Filled.Clear, contentDescription = "Clear search")
                         }
-                    }
-                    IconButton(onClick = onSettings) {
-                        Icon(
-                            Icons.Outlined.Settings,
-                            contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
@@ -169,16 +190,15 @@ fun NotesScreen(
             }
             if (visible.isEmpty()) {
                 if (notes.isEmpty()) {
+                    // The New note button is already on screen; no second one here.
                     NotesEmptyState(
-                        heading = "Your notes will show up here",
-                        sentence = "Tap New note to write your first one.",
-                        button = "New note",
-                        onClick = onNewNote,
+                        heading = "No notes yet",
+                        sentence = "Whatever you write will wait here, safe on this phone.",
                     )
                 } else {
                     NotesEmptyState(
                         heading = if (query.isNotBlank()) "No notes match “${query.trim()}”" else "Nothing matches this filter",
-                        sentence = "Try one word, or clear the filter.",
+                        sentence = "Try a shorter word, or clear the search.",
                         button = "Clear",
                         onClick = {
                             query = ""
@@ -213,7 +233,7 @@ fun NotesScreen(
 }
 
 @Composable
-private fun NotesEmptyState(heading: String, sentence: String, button: String, onClick: () -> Unit) {
+private fun NotesEmptyState(heading: String, sentence: String, button: String? = null, onClick: () -> Unit = {}) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -231,7 +251,9 @@ private fun NotesEmptyState(heading: String, sentence: String, button: String, o
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        OutlinedButton(onClick = onClick, shape = CircleShape) { Text(button, style = MaterialTheme.typography.labelLarge) }
+        if (button != null) {
+            OutlinedButton(onClick = onClick, shape = CircleShape) { Text(button, style = MaterialTheme.typography.labelLarge) }
+        }
     }
 }
 
