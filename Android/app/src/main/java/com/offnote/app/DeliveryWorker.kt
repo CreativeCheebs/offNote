@@ -62,7 +62,7 @@ class DeliveryWorker(appContext: Context, params: WorkerParameters) :
                 }
                 if (failure != null) {
                     remaining.add(name)
-                    errors.add("$name: ${failure.message}")
+                    errors.add("$name: ${plainError(failure)}")
                 }
             }
 
@@ -77,6 +77,23 @@ class DeliveryWorker(appContext: Context, params: WorkerParameters) :
     }
 
     companion object {
+        /** Turns platform network errors into plain words; other messages pass through. */
+        internal fun plainError(failure: Throwable): String {
+            val message = failure.message.orEmpty()
+            return when {
+                message.contains("Cleartext HTTP traffic", ignoreCase = true) ||
+                    message.contains("CLEARTEXT communication", ignoreCase = true) ->
+                    "this address starts with http://. The phone only sends over https:// - use the https address in Settings."
+                failure is java.net.UnknownHostException ->
+                    "could not find that address. Check the network or Tailscale."
+                failure is java.net.ConnectException || failure is java.net.SocketTimeoutException ->
+                    "could not reach it right now. It will try again."
+                failure is javax.net.ssl.SSLException ->
+                    "the secure connection failed. Check the https address."
+                else -> message
+            }
+        }
+
         /** Stored in Room and shown in Notes. Never contains note text. */
         const val NO_DESTINATION_ERROR =
             "no destination configured: set a default connection or a matching tag rule in Settings, then retry"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1
+
+- Delivery errors now say in plain words when an address uses http:// (the phone only sends over https://) or cannot be reached.
+
 ## 1.10.0
 
 - New note and Notes screens now have a bottom bar: Search, Notes, Settings, within thumb reach and above the keyboard.
