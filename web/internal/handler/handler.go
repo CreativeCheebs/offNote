@@ -206,6 +206,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/account/config", s.requireAuthJSON(s.apiGetAccountConfig))
 	m.HandleFunc("PUT /api/account/config", s.requireDeviceOrSameOrigin(accountGate, s.apiPutAccountConfig))
 	m.HandleFunc("POST /settings/transcription", s.requireAuth(s.settingsTranscription))
+	m.HandleFunc("POST /settings/transcription/test", s.requireAuth(s.settingsTranscriptionTest))
 	// Voice recordings and drawings. GET also answers HEAD.
 	m.HandleFunc("PUT /api/attachments/{sha256}", s.apiPutAttachment)
 	m.HandleFunc("GET /api/attachments/{sha256}", s.requireAuthJSON(s.apiGetAttachment))
@@ -583,7 +584,7 @@ func (s *Server) filterFrom(r *http.Request, singleTag string) notes.Filter {
 // Version is shown on the About page and /api/version. Semantic versioning:
 // new features bump MINOR, fixes PATCH, breaking format changes MAJOR.
 // Change notes live in web/CHANGELOG.md.
-const Version = "1.4.0"
+const Version = "1.4.1"
 
 // loginGate is a per-IP fixed window for login and other sensitive actions.
 // bcrypt is deliberately slow, so unbounded guessing is also a CPU-DoS.

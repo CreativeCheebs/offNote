@@ -68,7 +68,11 @@ fun NotesScreen(
     var filter by rememberSaveable { mutableStateOf(NotesFilter.ALL) }
     var expanded by remember { mutableStateOf(emptySet<Long>()) }
     // Drafts are still being written on the capture screen; they are not notes yet.
-    val notes = remember(items) { items.filter { !it.draft } }
+    // Key on a copy, not on `items`: hosts pass a SnapshotStateList that is
+    // filled in place after loading, and its identity never changes, so
+    // remember(items) kept the first (empty) result forever.
+    val current = items.toList()
+    val notes = remember(current) { current.filter { !it.draft } }
     val options = remember(notes) { filterOptions(notes) }
     // A chip that disappeared (tag gone) falls back to All.
     val activeFilter = if (options.any { it.id == filter }) filter else NotesFilter.ALL

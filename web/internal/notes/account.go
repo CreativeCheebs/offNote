@@ -246,6 +246,16 @@ func SummarizeAccount(doc string) AccountSummary {
 	return out
 }
 
+// SavedTranscriptionKey returns the stored voice-to-text API key, or "" when
+// none. It is for server-side use only and must never reach a page or a log.
+func SavedTranscriptionKey(doc string) string {
+	root, err := parseAccountYAML(doc)
+	if err != nil || root == nil {
+		return ""
+	}
+	return scalarAt(valueAt(root, "transcription"), "api_key")
+}
+
 func valueAt(m *yaml.Node, key string) *yaml.Node {
 	if m == nil || m.Kind != yaml.MappingNode {
 		return nil

@@ -58,7 +58,9 @@ fun DeliveryLogScreen(
             retrying = false
         }
     }
-    val rows = remember(items) { items.sortedByDescending { it.createdAt } }
+    // Key on a copy: a SnapshotStateList filled in place keeps its identity.
+    val current = items.toList()
+    val rows = remember(current) { current.sortedByDescending { it.createdAt } }
     Scaffold(
         topBar = {
             TopAppBar(

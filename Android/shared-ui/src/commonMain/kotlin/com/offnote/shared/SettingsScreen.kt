@@ -27,7 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.offnote.shared.settings.AppearancePrefs
@@ -108,6 +110,11 @@ fun SettingsScreen(
     onDeliveryLog: (() -> Unit)? = null,
     /** Short line under Delivery log, e.g. "2 notes not sent yet"; "" for the default. */
     deliveryLogHint: String = "",
+    /**
+     * Null hides the voice-to-text Test button. The host runs the check off
+     * the main thread and calls back with one plain-language result line.
+     */
+    onTestTranscription: ((UiTranscription, (String) -> Unit) -> Unit)? = null,
 ) {
     var state by remember(initial, importRevision, reloadRevision) { mutableStateOf(initial) }
     // The baseline the editor is compared against: the last saved config
@@ -119,6 +126,8 @@ fun SettingsScreen(
     }
     var showToken by remember(initial, importRevision) { mutableStateOf(false) }
     var showApiKey by remember(initial, importRevision) { mutableStateOf(false) }
+    var voiceTestRunning by remember { mutableStateOf(false) }
+    var voiceTestResult by remember { mutableStateOf("") }
     var tryText by remember(initial, importRevision) { mutableStateOf("") }
     var savedTick by remember(initial, importRevision) { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf<UiConnection?>(null) }
@@ -556,6 +565,28 @@ fun SettingsScreen(
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (onTestTranscription != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OutlinedButton(
+                                    enabled = !voiceTestRunning && state.transcription.baseUrl.isNotBlank(),
+                                    onClick = {
+                                        voiceTestRunning = true
+                                        voiceTestResult = "Testing..."
+                                        onTestTranscription(state.transcription) { msg ->
+                                            voiceTestResult = msg
+                                            voiceTestRunning = false
+                                        }
+                                    },
+                                ) { Text("Test") }
+                                if (voiceTestResult.isNotEmpty()) {
+                                    Text(
+                                        voiceTestResult,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                    )
+                                }
+                            }
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
                             "Recording",

@@ -74,6 +74,9 @@
       <label>API key<input type="password" name="api_key" autocomplete="new-password" spellcheck="false"></label>
       {{end}}
       <button class="btn" type="submit">Save voice to text</button>
+      <button class="btn ghost" type="button" hx-post="/settings/transcription/test" hx-include="closest form" hx-target="#voice-test-result" hx-swap="innerHTML" hx-disabled-elt="this" hx-indicator="#voice-test-busy">Test</button>
+      <span id="voice-test-busy" class="htmx-indicator hint">Testing...</span>
+      <span id="voice-test-result" class="hint" role="status" aria-live="polite"></span>
     </form>
     {{if .KeySaved}}
     <form action="/settings/transcription" method="post">

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.1
+
+- Fixed: the Notes list and Delivery log showed nothing after 1.9.0, though every note was still saved on the phone.
+- Settings: a Test button in Voice to text checks the address, key and model with a short silent clip.
+
 ## 1.9.0
 
 - Notes list is now a Keep-style grid of note cards with "Search your notes", drawing thumbnails and a New note button.

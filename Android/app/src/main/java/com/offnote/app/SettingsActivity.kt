@@ -140,6 +140,14 @@ class SettingsActivity : ComponentActivity() {
                         testRunning = testRunning,
                         onSave = { state -> save(state) },
                         onTestNote = { connection -> sendTestNote(connection) },
+                        onTestTranscription = { t, done ->
+                            lifecycleScope.launch {
+                                val msg = withContext(Dispatchers.IO) {
+                                    Transcriber.testConnection(t.baseUrl, t.apiKey, t.model)
+                                }
+                                done(msg)
+                            }
+                        },
                         onImportYaml = { importConfig.launch(arrayOf("*/*")) },
                         onExportYaml = { yaml -> exportConfig.launch("offnote-config.yaml") },
                         onScanQr = { scanQr.launch(Intent(this, QrScanActivity::class.java)) },
