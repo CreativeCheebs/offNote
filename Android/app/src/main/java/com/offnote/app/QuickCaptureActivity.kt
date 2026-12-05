@@ -22,7 +22,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.offnote.shared.CaptureScreen
 import com.offnote.shared.InkPage
-import com.offnote.shared.OffnoteTheme
 import com.offnote.shared.VoiceSaveChoice
 import com.offnote.shared.VoiceSaveChoiceDialog
 import kotlinx.coroutines.Dispatchers
@@ -79,8 +78,8 @@ class QuickCaptureActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        // Follows the in-app theme choice (System / Light / Dark), not only the system.
+        val dark = DevicePrefs.isDark(this)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
@@ -97,7 +96,7 @@ class QuickCaptureActivity : ComponentActivity() {
         val startMode = intent?.getStringExtra(EXTRA_START_MODE) ?: "text"
 
         setContent {
-            OffnoteTheme {
+            OffnoteAppTheme {
                 CaptureScreen(
                     onSave = { text ->
                         lifecycleScope.launch {

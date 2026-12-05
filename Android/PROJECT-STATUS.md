@@ -3,6 +3,14 @@
 Read this first. It is the current state of the project as of 2026-11-13.
 Working directory: `Android/` in the repository root. Also follow `AGENTS.md` / `CLAUDE.md` repo rules.
 
+## Current facts (2026-12-05, supersede anything older below)
+- `Android/` is a plain folder of the root Offnote git repository, not a nested repo.
+- App version **1.9.0** (versionCode 13): ROADMAP Phase A, "Android looks like Google Keep" (notes grid, Settings → Delivery log, Open app to, theme picker, Markdown hidden, regrouped Settings).
+- Room database `offnote.db` is **version 6** (schema export on, tested migrations; 5->6 adds `attachment_sha256`, `attachment_mime`, `attachment_size`, `attachment_uploaded`, `attachment_available`). The 5->6 MigrationTest compiles but has not been run on a device yet.
+- 1.9.0 also carries ROADMAP Phases B/C on Android (docs/ACCOUNT-SYNC-V2.md): small `offnote://signin` QR sign-in (no Save step), shared account settings (`/api/account/config`, revision in `offnote_sync` prefs, previous config backed up in `config_yaml_before_account`), voice/ink sync with attachment upload (`PUT /api/attachments/{sha256}`) and on-demand download into the cache. Device pref `sync_audio` (default on) lives in `offnote_device_prefs`. Transcript text rows (`source = voice_transcript`) are no longer pushed; the voice note carries the words. An empty account (revision 0) is only seeded after the user chooses Share in a dialog; background sync never seeds. OFFNOTE2 QR codes import settings only (no pairing).
+- Device-only preferences (theme, open app to) live in plain SharedPreferences `offnote_device_prefs`, not in config.yaml.
+- Everything below this section is history; older version numbers and "nested repo" notes there are stale.
+
 ## What this project is
 Offnote = fast note capture on Android (phone: Samsung SM-M075F, Android 16 / One UI 8.5).
 Notes go: capture → local database (outbox) → background delivery to the user's destinations

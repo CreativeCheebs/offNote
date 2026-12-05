@@ -3,7 +3,6 @@ package com.offnote.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -31,8 +30,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Camera screen for QR phone login: point it at the code shown in the desktop
- * Settings window ("Phone login"). The first QR code found is returned to
+ * Camera screen for QR sign-in: point it at the code shown by the website or
+ * the desktop ("Sign in a phone"). The first QR code found is returned to
  * [SettingsActivity] as [EXTRA_TEXT]; it is only validated there, never saved
  * here. Decoding uses ZXing (open source, no Google Play services) on the
  * luminance plane of each CameraX frame. Plain views (no Compose) so the app module needs no Compose library
@@ -91,10 +90,10 @@ class QrScanActivity : ComponentActivity() {
         }
         root.addView(previewView)
 
-        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        // Follows the in-app theme choice (System / Light / Dark), not only the system.
+        val night = DevicePrefs.isDark(this)
         hintView = TextView(this).apply {
-            text = "Point the camera at the code in desktop Settings, Phone login."
+            text = "Point the camera at the sign-in code on the website or your PC."
             textSize = 16f
             setTextColor(if (night) 0xFFEEF0F7.toInt() else 0xFF15171D.toInt())
             setBackgroundColor(if (night) 0xCC101218.toInt() else 0xCCFFFFFF.toInt())

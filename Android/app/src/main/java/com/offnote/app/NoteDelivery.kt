@@ -55,12 +55,31 @@ object NoteDelivery {
     private fun localTime(createdAt: String): LocalDateTime =
         Instant.parse(createdAt).atZone(ZoneId.systemDefault()).toLocalDateTime()
 
+    /**
+     * A folder connection's folder inside the app's storage. Paths now
+     * arrive from the account too, so a `..` part (which could reach
+     * outside the app's storage) is refused rather than followed.
+     */
+    internal fun folderIn(filesDir: File, path: String?): File {
+        val rel = path?.takeUnless { it.isBlank() } ?: "notes"
+        if (rel.split('/', '\\').any { it == ".." }) {
+            throw IllegalArgumentException("This folder path is outside the app's storage.")
+        }
+        val folder = File(filesDir, rel)
+        val base = filesDir.canonicalFile
+        val canon = folder.canonicalFile
+        if (canon != base && !canon.path.startsWith(base.path + File.separator)) {
+            throw IllegalArgumentException("This folder path is outside the app's storage.")
+        }
+        return folder
+    }
+
     /** Returns null on success, or the failure to record otherwise. */
     fun deliver(context: Context, connection: Connection, data: String, createdAt: String, noteId: Long? = null): Throwable? = try {
         when (connection.type) {
-            "markdown" -> appendFileBased(File(context.filesDir, connection.path ?: "notes"), logseq = false, data, createdAt)
-            "obsidian" -> appendFileBased(File(context.filesDir, connection.path ?: "notes"), logseq = false, data, createdAt)
-            "logseq" -> appendFileBased(File(context.filesDir, connection.path ?: "notes"), logseq = true, data, createdAt)
+            "markdown" -> appendFileBased(folderIn(context.filesDir, connection.path), logseq = false, data, createdAt)
+            "obsidian" -> appendFileBased(folderIn(context.filesDir, connection.path), logseq = false, data, createdAt)
+            "logseq" -> appendFileBased(folderIn(context.filesDir, connection.path), logseq = true, data, createdAt)
             "affine" -> {
                 // Same canonical bullet as the file destinations; the date
                 // is the note's own local day, including on retries.
@@ -98,7 +117,7 @@ object NoteDelivery {
         val saved = Instant.parse(createdAt).atZone(ZoneId.systemDefault())
         val stamp = saved.format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"))
         val ext = file.extension.ifBlank { "bin" }
-        val target = File(filesDir, connection.path ?: "notes")
+        val target = folderIn(filesDir, connection.path)
         target.mkdirs()
         file.copyTo(File(target, "offnote-$stamp.$ext"), overwrite = true)
         null

@@ -10,7 +10,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,9 +17,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.offnote.shared.CaptureScreen
 import com.offnote.shared.InkPage
-import com.offnote.shared.OffnoteTheme
 import com.offnote.shared.VoiceSaveChoice
 import com.offnote.shared.VoiceSaveChoiceDialog
+import com.offnote.shared.settings.AppearancePrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -28,6 +27,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** "New note" from the notes list: always show capture, never forward. */
+        const val EXTRA_NEW_NOTE = "new_note"
+    }
+
     private val notifPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) QuickCaptureNotification.refresh(applicationContext)
     }
@@ -55,6 +59,11 @@ class MainActivity : ComponentActivity() {
     // Tags with a routing rule: the "Saved" pill names a tag only if it routes.
     private var routedTags by mutableStateOf(emptySet<String>())
 
+    // True when this launch only forwarded to the notes list: nothing to save.
+    private var forwarded = false
+    // Bumped to refocus the editor (and raise the keyboard) on New note.
+    private var focusToken by mutableStateOf(0)
+
     // Stylus barrel button held down → ink canvas erases instead of draws.
     private val stylusTracker = StylusButtonTracker()
 
@@ -67,6 +76,26 @@ class MainActivity : ComponentActivity() {
         // refused there.
         CaptureForegroundService.start(this)
         SyncWorker.schedulePeriodic(this)
+
+        // "Open app to: Notes": a launcher tap shows the notes list instead.
+        // Widget, tile, notification and lock screen open QuickCaptureActivity
+        // and are not affected.
+        DevicePrefs.load(this)
+        val launcher = intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (AppearancePrefs.shouldOpenNotes(
+                openAppTo = DevicePrefs.openAppTo,
+                isLauncherIntent = launcher,
+                restoring = savedInstanceState != null,
+                fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0,
+                explicitCapture = intent.getBooleanExtra(EXTRA_NEW_NOTE, false),
+            )
+        ) {
+            forwarded = true
+            startActivity(Intent(this, OutboxActivity::class.java).putExtra(OutboxActivity.EXTRA_AS_HOME, true))
+            overridePendingTransition(0, 0)
+            finish()
+            return
+        }
         requestNotificationPermissionIfNeeded()
         refreshMicPermission()
 
@@ -76,12 +105,11 @@ class MainActivity : ComponentActivity() {
         draftId = draft?.id
         editorText = draft?.data.orEmpty()
 
-        val failedCount = NoteDatabase.get(applicationContext).noteDao().failedCount()
         setContent {
-            val waitingCount by failedCount.collectAsState(initial = 0)
-            OffnoteTheme {
+            OffnoteAppTheme {
                 CaptureScreen(
-                    waitingCount = waitingCount,
+                    // Delivery status lives in Settings, Delivery log now.
+                    focusToken = focusToken,
                     isTagRouted = { it in routedTags },
                     initialText = editorText,
                     onTextChange = { editorText = it },
@@ -96,7 +124,12 @@ class MainActivity : ComponentActivity() {
                         true
                     },
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-                    onOutbox = { startActivity(Intent(this, OutboxActivity::class.java)) },
+                    onOutbox = {
+                        // Opened from the list (Open app to: Notes): go back to
+                        // it rather than stack another.
+                        if (!isTaskRoot) finish()
+                        else startActivity(Intent(this, OutboxActivity::class.java))
+                    },
                     status = voiceStatus,
                     // Voice mode
                     micPermissionGranted = micGranted,
@@ -143,8 +176,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** singleTask: New note from the list returns here with the list cleared above. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_NEW_NOTE, false)) focusToken++
+    }
+
     override fun onResume() {
         super.onResume()
+        if (forwarded) return
         lifecycleScope.launch {
             // EncryptedSharedPreferences decrypts on read: keep it off the main thread.
             routedTags = withContext(Dispatchers.IO) { ConfigStore.load(applicationContext).routing.tags.keys }
@@ -279,12 +320,14 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStop() {
         super.onStop()
+        if (forwarded) return
         val previous = draftId
         draftId = runBlocking { withContext(Dispatchers.IO) { NoteRepository.persistDraft(applicationContext, editorText, previous) } }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        if (forwarded) return
         // Never leave a recorder holding the microphone after teardown.
         if (isRecording) {
             val r = recorder

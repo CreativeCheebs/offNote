@@ -4,6 +4,7 @@ import com.offnote.shared.FilterOption
 import com.offnote.shared.NoteListItem
 import com.offnote.shared.NoteState
 import com.offnote.shared.NotesFilter
+import com.offnote.shared.cardTimeLabel
 import com.offnote.shared.filterNotes
 import com.offnote.shared.filterOptions
 import com.offnote.shared.groupByDay
@@ -63,8 +64,10 @@ class NotesFilterTest {
     // ------------------------------------------------------------ filters
 
     @Test
-    fun unsentFilter_keepsOnlyFailed() {
-        assertEquals(listOf(2L), filterNotes(sample, "", NotesFilter.UNSENT).map { it.id })
+    fun noNotSentFilter_deliveryStateIsNotAFilter() {
+        // Failed notes are ordinary notes in the list; the Delivery log shows their state.
+        assertTrue(filterOptions(sample).none { it.label.startsWith("Not sent") })
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), filterNotes(sample, "", NotesFilter.ALL).map { it.id })
     }
 
     @Test
@@ -83,7 +86,7 @@ class NotesFilterTest {
     @Test
     fun filterAndQuery_combine() {
         assertEquals(listOf(1L), filterNotes(sample, "dentist", NotesFilter.tag("todo")).map { it.id })
-        assertTrue(filterNotes(sample, "dentist", NotesFilter.UNSENT).isEmpty())
+        assertTrue(filterNotes(sample, "dentist", NotesFilter.VOICE).isEmpty())
     }
 
     // -------------------------------------------------------- tag chips
@@ -100,12 +103,12 @@ class NotesFilterTest {
         val ids = filterOptions(sample).map { it.id }
         assertEquals(
             listOf(
-                NotesFilter.ALL, NotesFilter.UNSENT, NotesFilter.VOICE, NotesFilter.INK,
+                NotesFilter.ALL, NotesFilter.VOICE, NotesFilter.INK,
                 NotesFilter.tag("todo"), NotesFilter.tag("home"),
             ),
             ids,
         )
-        assertEquals(FilterOption(NotesFilter.UNSENT, "Not sent (1)"), filterOptions(sample)[1])
+        assertEquals(FilterOption(NotesFilter.INK, "Drawings"), filterOptions(sample)[2])
     }
 
     @Test
@@ -122,13 +125,27 @@ class NotesFilterTest {
         )
         val options = filterOptions(many)
         assertEquals(6, options.size)
-        assertEquals(2, options.count { it.id.startsWith("tag:") }) // 6 - All/Not sent/Voice/Ink
+        assertEquals(3, options.count { it.id.startsWith("tag:") }) // capped at MAX_TAG_CHIPS
     }
 
     @Test
     fun filterOptions_mostFrequentTagsFirst() {
         val items = listOf(note(1, "#a"), note(2, "#b"), note(3, "#b"))
         assertEquals(listOf("#b", "#a"), filterOptions(items).drop(1).map { it.label })
+    }
+
+    // --------------------------------------------------------- card time
+
+    @Test
+    fun cardTimeLabel_clockForToday_dayOtherwise() {
+        fun item(day: String, time: String) = NoteListItem(
+            id = 1, createdAt = "", text = "", status = "", failed = false, dayLabel = day, timeLabel = time,
+        )
+        assertEquals("14:05", cardTimeLabel(item("Today", "14:05")))
+        assertEquals("Yesterday", cardTimeLabel(item("Yesterday", "09:00")))
+        assertEquals("Mon 2 Jan", cardTimeLabel(item("Mon 2 Jan", "09:00")))
+        assertEquals("09:00", cardTimeLabel(item("", "09:00")))
+        assertEquals("", cardTimeLabel(item("", "")))
     }
 
     // -------------------------------------------------------------- state

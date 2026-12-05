@@ -51,6 +51,16 @@ data class NoteEntity(
     // retry never re-pushes them and pulled rows never go back up.
     @ColumnInfo(name = "uuid") val uuid: String? = null,
     @ColumnInfo(name = "synced") val synced: Boolean = false,
+    // Voice/ink file shared with the web hub, named by content hash. Own
+    // rows fill these when first pushed; pulled rows arrive with them and
+    // keep `data` empty (the file is fetched on demand into the cache).
+    // `attachmentUploaded`: this phone's file is on the server.
+    // `attachmentAvailable`: the server said it has the file (pulled rows).
+    @ColumnInfo(name = "attachment_sha256") val attachmentSha256: String? = null,
+    @ColumnInfo(name = "attachment_mime") val attachmentMime: String? = null,
+    @ColumnInfo(name = "attachment_size") val attachmentSize: Long? = null,
+    @ColumnInfo(name = "attachment_uploaded") val attachmentUploaded: Boolean = false,
+    @ColumnInfo(name = "attachment_available") val attachmentAvailable: Boolean = false,
 )
 
 @Dao
@@ -86,9 +96,37 @@ interface NoteDao {
     @Query("UPDATE notes SET error = :error WHERE id = :id")
     suspend fun markError(id: Long, error: String)
 
-    // Sync: finished text notes this device made but the hub hasn't confirmed.
-    @Query("SELECT * FROM notes WHERE kind = 'text' AND draft = 0 AND synced = 0 AND uuid IS NOT NULL ORDER BY id LIMIT :limit")
+    // Sync: finished notes this device made but the hub hasn't confirmed.
+    // Voice rows wait until transcription is settled (push is
+    // first-write-wins, so the transcript must be final). Transcript text
+    // rows stay local: the voice note itself carries the words.
+    @Query(
+        "SELECT * FROM notes WHERE draft = 0 AND synced = 0 AND uuid IS NOT NULL " +
+            "AND source != 'voice_transcript' AND source != 'sync' " +
+            "AND (kind = 'text' OR kind = 'ink' OR (kind = 'voice' AND transcribe_state != 'pending')) " +
+            "ORDER BY id LIMIT :limit",
+    )
     suspend fun unsynced(limit: Int): List<NoteEntity>
+
+    @Query("UPDATE notes SET attachment_sha256 = :sha256, attachment_mime = :mime, attachment_size = :size WHERE id = :id")
+    suspend fun setAttachment(id: Long, sha256: String, mime: String, size: Long)
+
+    // Own voice/ink files still to upload. Voice only when the phone shares audio.
+    @Query(
+        "SELECT * FROM notes WHERE attachment_sha256 IS NOT NULL AND attachment_uploaded = 0 " +
+            "AND source != 'sync' AND data != '' " +
+            "AND (kind = 'ink' OR (kind = 'voice' AND :includeVoice)) ORDER BY id LIMIT :limit",
+    )
+    suspend fun pendingUploads(includeVoice: Boolean, limit: Int): List<NoteEntity>
+
+    @Query("UPDATE notes SET attachment_uploaded = 1 WHERE id = :id")
+    suspend fun markUploaded(id: Long)
+
+    @Query("UPDATE notes SET attachment_available = 1 WHERE id = :id")
+    suspend fun markAvailable(id: Long)
+
+    @Query("SELECT * FROM notes WHERE id = :id")
+    suspend fun byId(id: Long): NoteEntity?
 
     @Query("UPDATE notes SET synced = 1 WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<Long>)
@@ -109,7 +147,7 @@ interface NoteDao {
     suspend fun resetFailedTranscriptions(): Int
 }
 
-@Database(entities = [NoteEntity::class], version = 5, exportSchema = true)
+@Database(entities = [NoteEntity::class], version = 6, exportSchema = true)
 abstract class NoteDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 
@@ -179,6 +217,22 @@ abstract class NoteDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 -> v6: attachment identity for syncing voice notes and
+         * drawings. All new columns are empty/0, so every existing row -
+         * queued, failed, delivered or draft - keeps its state; own files
+         * get hashed on their first push.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN attachment_sha256 TEXT")
+                db.execSQL("ALTER TABLE notes ADD COLUMN attachment_mime TEXT")
+                db.execSQL("ALTER TABLE notes ADD COLUMN attachment_size INTEGER")
+                db.execSQL("ALTER TABLE notes ADD COLUMN attachment_uploaded INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE notes ADD COLUMN attachment_available INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile private var instance: NoteDatabase? = null
 
         fun get(context: Context): NoteDatabase =
@@ -187,7 +241,7 @@ abstract class NoteDatabase : RoomDatabase() {
                     context.applicationContext,
                     NoteDatabase::class.java,
                     "offnote.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
             }
     }
 }

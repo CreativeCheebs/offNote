@@ -90,6 +90,21 @@ object ConnectionTypes {
 
     fun isFileBased(type: String): Boolean =
         type == MARKDOWN || type == OBSIDIAN || type == LOGSEQ
+
+    /**
+     * Types the phone's Settings can add. Folder types (markdown, obsidian,
+     * logseq) are filed by the PC, so the phone only shows existing ones,
+     * read-only. [ALL] stays complete so those entries still validate.
+     */
+    val ADDABLE = listOf(AFFINE)
+
+    /** Folder connections are kept in the config but handled by the PC. */
+    fun isPcOnly(type: String): Boolean = isFileBased(type)
+
+    /** "<name> — Markdown folder (handled by your PC)" for folder types; the plain name otherwise. */
+    fun choiceLabel(connection: UiConnection): String =
+        if (isPcOnly(connection.type)) "${connection.name} — ${label(connection.type)} (handled by your PC)"
+        else connection.name
 }
 
 object SettingsLogic {
@@ -145,6 +160,21 @@ object SettingsLogic {
     }
 
     // ------------------------------------------------------- connection CRUD
+
+    /** A new connection from the phone's "Add connection": always AFFiNE. */
+    fun newConnection(existing: List<UiConnection>): UiConnection =
+        UiConnection(nextConnectionName(existing.map { it.name }), ConnectionTypes.AFFINE)
+
+    /** The connection the editor opens first: the first one the phone can edit, or null. */
+    fun firstEditableIndex(connections: List<UiConnection>): Int? =
+        connections.indexOfFirst { !ConnectionTypes.isPcOnly(it.type) }.takeIf { it >= 0 }
+
+    /**
+     * Label shown for a connection name in the default / tag-rule pickers;
+     * a name with no matching connection is shown as is.
+     */
+    fun choiceLabel(connections: List<UiConnection>, name: String): String =
+        connections.firstOrNull { it.name == name }?.let { ConnectionTypes.choiceLabel(it) } ?: name
 
     /** Desktop naming: `connection`, `connection2`, `connection3`... (first unused). */
     fun nextConnectionName(existing: List<String>): String {
@@ -206,15 +236,15 @@ object SettingsLogic {
                 path = true; fail("This connection needs a folder path.")
             }
             connection.type == ConnectionTypes.AFFINE -> {
-                if (connection.sidecarUrl.isBlank()) { url = true; fail("This connection needs a sidecar URL.") }
+                if (connection.sidecarUrl.isBlank()) { url = true; fail("Enter the bridge address (it starts with https://).") }
                 else if (!connection.sidecarUrl.startsWith("http://") && !connection.sidecarUrl.startsWith("https://")) {
-                    url = true; fail("The sidecar URL must start with http:// or https://.")
+                    url = true; fail("Enter the bridge address (it starts with https://).")
                 }
-                if (connection.sidecarToken.isBlank()) { token = true; fail("This connection needs a sidecar token.") }
+                if (connection.sidecarToken.isBlank()) { token = true; fail("Enter the access key.") }
                 else if (!isTokenValid(connection.sidecarToken)) {
                     token = true; fail("The token must be visible ASCII only (no spaces, line breaks or non-ASCII).")
                 }
-                if (connection.sidecarConnector.isBlank()) { connector = true; fail("This connection needs a sidecar connector name.") }
+                if (connection.sidecarConnector.isBlank()) { connector = true; fail("Enter the workspace name.") }
             }
         }
         return ConnectionCheck(FieldErrors(name, type, path, url, token, connector), message)

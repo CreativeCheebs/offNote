@@ -10,15 +10,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.offnote.shared.ImportConfirmDialog
-import com.offnote.shared.OffnoteTheme
 import com.offnote.shared.SettingsErrorScreen
 import com.offnote.shared.SettingsScreen
+import com.offnote.shared.ShareSettingsDialog
+import com.offnote.shared.SignInConfirmDialog
+import com.offnote.shared.UiAppearance
 import com.offnote.shared.UiSync
+import com.offnote.shared.settings.AppearancePrefs
 import com.offnote.shared.settings.SettingsLogic
 import com.offnote.shared.settings.SettingsState
 import com.offnote.shared.settings.SettingsYaml
@@ -26,6 +30,7 @@ import com.offnote.shared.settings.UiConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,29 +58,20 @@ class SettingsActivity : ComponentActivity() {
     /** Sync account line shown in Settings; token itself never enters Compose state. */
     private var syncUi by mutableStateOf(UiSync())
 
-    /** Pairing from a v2 QR code, redeemed when the import is confirmed. */
-    private var pendingPair by mutableStateOf<Pair<String, String>?>(null)
+    /** The scanned config came from an old OFFNOTE2 code (its pairing is ignored). */
+    private var oldPairingQr = false
 
-    /** Redeems a confirmed QR pairing code for this phone's sync token. */
-    private fun redeemPendingPairing() {
-        val (url, code) = pendingPair ?: return
-        pendingPair = null
-        syncUi = syncUi.copy(status = "Pairing this phone…")
-        lifecycleScope.launch {
-            try {
-                val (username, token) = withContext(Dispatchers.IO) {
-                    SyncRepository().redeem(url, code, "android-" + Build.MODEL)
-                }
-                SyncStore.save(this@SettingsActivity, SyncAccount(url, username, token, ""))
-                refreshSyncUi("Paired. Syncing now.")
-                SyncWorker.kick(this@SettingsActivity)
-            } catch (e: SyncStore.AccountMismatchException) {
-                refreshSyncUi("These notes are already linked to another sync account.")
-            } catch (e: Exception) {
-                refreshSyncUi("Pairing failed: the code is used, expired, or unreachable.")
-            }
-        }
-    }
+    /** A scanned small sign-in code waiting for "Sign in to <host>?". */
+    private var pendingSignIn by mutableStateOf<QrLogin.Decode.SignIn?>(null)
+
+    /** Bumped when account settings replaced the saved config (editor reloads). */
+    private var reloadRevision by mutableStateOf(0)
+
+    /** Account-settings revision the editor content is based on. */
+    private var editorRevision = 0L
+
+    /** Asks before this phone's settings fill an empty account. */
+    private var askShare by mutableStateOf(false)
 
     private val importConfig =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -111,11 +107,12 @@ class SettingsActivity : ComponentActivity() {
             null
         }
         if (loaded == null) {
-            unreadableError = "The stored config could not be read, so editing is disabled."
+            unreadableError = "Your saved settings could not be read, so editing is turned off."
         } else {
             initialState = loaded.toSettingsState()
         }
-        refreshSyncUi()
+        refreshSyncUi(if (DevicePrefs.takeStorageFullNotice(this)) "Your server's storage for recordings is full." else "")
+        editorRevision = SyncStore.load(this).configRevision
 
         // System back with unsaved edits asks first (same dialog as the
         // top-bar arrow); with a clean editor it just leaves.
@@ -128,8 +125,11 @@ class SettingsActivity : ComponentActivity() {
             },
         )
 
+        DevicePrefs.load(this)
+        val failedCount = NoteDatabase.get(applicationContext).noteDao().failedCount()
         setContent {
-            OffnoteTheme {
+            val failed by failedCount.collectAsState(initial = 0)
+            OffnoteAppTheme {
                 val error = unreadableError
                 if (error != null) {
                     SettingsErrorScreen(message = error, onClose = { finish() })
@@ -151,10 +151,50 @@ class SettingsActivity : ComponentActivity() {
                         sync = syncUi,
                         onSyncSignIn = { url, user, pass -> signInToSync(url, user, pass) },
                         onSyncSignOut = { signOutOfSync() },
+                        syncAudio = DevicePrefs.syncAudioState,
+                        onSyncAudioChange = { on ->
+                            DevicePrefs.setSyncAudio(this, on)
+                            // Turning it on uploads recordings made while it was off.
+                            if (on) SyncWorker.kick(this)
+                        },
+                        reloadRevision = reloadRevision,
                         onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
+                        // Device preferences: saved at once, never in the config.
+                        appearance = UiAppearance(
+                            theme = DevicePrefs.theme,
+                            openAppTo = DevicePrefs.openAppTo,
+                            themeOptions = AppearancePrefs.themeOptions(Build.VERSION.SDK_INT),
+                        ),
+                        onThemeChange = { DevicePrefs.setTheme(this, it) },
+                        onOpenAppToChange = { DevicePrefs.setOpenAppTo(this, it) },
+                        onDeliveryLog = { startActivity(Intent(this, DeliveryLogActivity::class.java)) },
+                        deliveryLogHint = when (failed) {
+                            0 -> ""
+                            1 -> "1 note not sent yet."
+                            else -> "$failed notes not sent yet."
+                        },
                         // Release builds ship a network policy without cleartext.
                         cleartextBlocked = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0,
                     )
+                    pendingSignIn?.let { code ->
+                        SignInConfirmDialog(
+                            origin = originOf(code.server),
+                            onConfirm = {
+                                pendingSignIn = null
+                                signInWithCode(code.server, code.code)
+                            },
+                            onCancel = { pendingSignIn = null },
+                        )
+                    }
+                    if (askShare) {
+                        ShareSettingsDialog(
+                            onShare = { askShare = false; shareWithAccount() },
+                            onNotNow = {
+                                askShare = false
+                                refreshSyncUi("Signed in. This phone's settings stay on this phone for now.")
+                            },
+                        )
+                    }
                     pendingQr?.let { (scanned, changes) ->
                         ImportConfirmDialog(
                             changes = changes,
@@ -165,10 +205,9 @@ class SettingsActivity : ComponentActivity() {
                                 // Marks the scanned content as unsaved edits
                                 // so Save enables (see SettingsScreen).
                                 importRevision++
-                                redeemPendingPairing()
-                                Toast.makeText(this, "Code scanned. Press Save to apply.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this, if (oldPairingQr) OLD_QR_MESSAGE else "Code scanned. Press Save to apply.", Toast.LENGTH_LONG).show()
                             },
-                            onCancel = { pendingQr = null; pendingPair = null },
+                            onCancel = { pendingQr = null },
                         )
                     }
                 }
@@ -193,14 +232,134 @@ class SettingsActivity : ComponentActivity() {
                 // past recordings; otherwise the worker no-ops.
                 TranscribeWorker.enqueue(this@SettingsActivity)
             }
-            Toast.makeText(this, "Saved and applied.", Toast.LENGTH_SHORT).show()
+            if (SyncStore.load(this).signedIn) {
+                shareSavedSettings()
+            } else {
+                Toast.makeText(this, "Saved and applied.", Toast.LENGTH_SHORT).show()
+            }
         } catch (e: ConfigStore.UnsupportedVersionException) {
             // Version text only; no config values.
             Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             // Never echo values (tokens must not leak into messages).
-            Toast.makeText(this, "The config could not be saved.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "The settings could not be saved.", Toast.LENGTH_LONG).show()
         }
+    }
+
+    /** Sends a Save to the account; a change made on another device wins. */
+    private fun shareSavedSettings() {
+        lifecycleScope.launch {
+            when (AccountSettings.pushLocal(applicationContext, editorRevision)) {
+                AccountSettings.SaveOutcome.Saved -> {
+                    editorRevision = withContext(Dispatchers.IO) { SyncStore.load(applicationContext).configRevision }
+                    Toast.makeText(this@SettingsActivity, "Saved and applied.", Toast.LENGTH_SHORT).show()
+                }
+                AccountSettings.SaveOutcome.Replaced -> {
+                    reloadEditor()
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        "Settings were changed on another device, so this phone now uses those.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+                AccountSettings.SaveOutcome.NeedsConsent -> {
+                    Toast.makeText(this@SettingsActivity, "Saved and applied.", Toast.LENGTH_SHORT).show()
+                    askShare = true
+                }
+                AccountSettings.SaveOutcome.Later -> Toast.makeText(
+                    this@SettingsActivity,
+                    "Saved on this phone. Your other devices get it at the next sync.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /** Shows the saved config again after account settings replaced it. */
+    private suspend fun reloadEditor() {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { ConfigStore.load(applicationContext).toSettingsState() }.getOrNull()
+        } ?: return
+        editorRevision = withContext(Dispatchers.IO) { SyncStore.load(applicationContext).configRevision }
+        initialState = loaded
+        testStatus = null
+        reloadRevision++
+    }
+
+    /** Pulls the account's settings right after sign-in (or seeds an empty account). */
+    private suspend fun linkAccountSettings(): AccountSettings.Link = try {
+        AccountSettings.afterSignIn(applicationContext).also {
+            if (it == AccountSettings.Link.ADOPTED) reloadEditor()
+            else editorRevision = withContext(Dispatchers.IO) { SyncStore.load(applicationContext).configRevision }
+        }
+    } catch (e: Exception) {
+        // Older server or offline: the next sync tries again.
+        AccountSettings.Link.UNCHANGED
+    }
+
+    /** Status line after sign-in; an empty account asks before sharing. */
+    private fun afterLink(link: AccountSettings.Link) {
+        when (link) {
+            AccountSettings.Link.ADOPTED -> refreshSyncUi("Signed in. This phone now uses your account's settings.")
+            AccountSettings.Link.ACCOUNT_EMPTY -> { refreshSyncUi("Signed in. Syncing now."); askShare = true }
+            AccountSettings.Link.UNCHANGED -> refreshSyncUi("Signed in. Syncing now.")
+        }
+    }
+
+    /** Small QR code: redeem the single-use code, then take the account's settings. */
+    private fun signInWithCode(server: String, code: String) {
+        syncUi = syncUi.copy(status = "Signing in…")
+        lifecycleScope.launch {
+            try {
+                val (username, token) = withContext(Dispatchers.IO) {
+                    SyncRepository().redeem(server, code, "android")
+                }
+                try {
+                    withContext(Dispatchers.IO) {
+                        SyncStore.save(this@SettingsActivity, SyncAccount(server, username, token, ""))
+                    }
+                } catch (e: SyncStore.AccountMismatchException) {
+                    refuseOtherAccount(server, token)
+                    return@launch
+                }
+                refreshSyncUi("Signed in. Getting your settings…")
+                afterLink(linkAccountSettings())
+                SyncWorker.kick(this@SettingsActivity)
+            } catch (e: SyncRepository.SyncAuthException) {
+                refreshSyncUi("That code did not work. It may have been used or expired. Make a new one and scan again.")
+            } catch (e: Exception) {
+                refreshSyncUi("Could not reach the server. Check the connection and try again.")
+            }
+        }
+    }
+
+    /** scheme://host[:port] of a server address, shown before signing in. */
+    private fun originOf(server: String): String = runCatching {
+        val u = java.net.URI(server)
+        u.scheme + "://" + u.host + (if (u.port >= 0) ":${u.port}" else "")
+    }.getOrDefault(server)
+
+    /** The person chose Share: fill the empty account with this phone's settings. */
+    private fun shareWithAccount() {
+        lifecycleScope.launch {
+            when (AccountSettings.share(applicationContext)) {
+                AccountSettings.SaveOutcome.Replaced -> {
+                    reloadEditor()
+                    refreshSyncUi("Settings were changed on another device, so this phone now uses those.")
+                }
+                AccountSettings.SaveOutcome.Later -> refreshSyncUi("Saved on this phone. Your account gets these settings at the next sync.")
+                else -> {
+                    editorRevision = withContext(Dispatchers.IO) { SyncStore.load(applicationContext).configRevision }
+                    refreshSyncUi("Signed in. Your account now has this phone's settings.")
+                }
+            }
+        }
+    }
+
+    /** Gives back a token that cannot be used here, then reports the mismatch. */
+    private suspend fun refuseOtherAccount(server: String, token: String) {
+        withContext(Dispatchers.IO) { SyncRepository().revokeSelf(server, token) }
+        refreshSyncUi(MISMATCH_MESSAGE)
     }
 
     /**
@@ -238,11 +397,15 @@ class SettingsActivity : ComponentActivity() {
                 val token = withContext(Dispatchers.IO) {
                     SyncRepository().signIn(server, username.trim(), password, "android-" + Build.MODEL)
                 }
-                SyncStore.save(this@SettingsActivity, SyncAccount(server, username.trim(), token, ""))
-                refreshSyncUi("Signed in. Syncing now.")
+                try {
+                    SyncStore.save(this@SettingsActivity, SyncAccount(server, username.trim(), token, ""))
+                } catch (e: SyncStore.AccountMismatchException) {
+                    refuseOtherAccount(server, token)
+                    return@launch
+                }
+                refreshSyncUi("Signed in. Getting your settings…")
+                afterLink(linkAccountSettings())
                 SyncWorker.kick(this@SettingsActivity)
-            } catch (e: SyncStore.AccountMismatchException) {
-                refreshSyncUi("These notes are already linked to another sync account.")
             } catch (e: SyncRepository.SyncAuthException) {
                 refreshSyncUi("That did not work. Check the URL, name and password.")
             } catch (e: Exception) {
@@ -253,6 +416,9 @@ class SettingsActivity : ComponentActivity() {
 
     private fun signOutOfSync() {
         SyncStore.clear(this)
+        editorRevision = 0L
+        // Recordings and drawings fetched from the account leave with it.
+        File(cacheDir, "attachments").deleteRecursively()
         refreshSyncUi("Signed out. Notes already synced stay on the server.")
     }
 
@@ -271,7 +437,7 @@ class SettingsActivity : ComponentActivity() {
                 Toast.makeText(this@SettingsActivity, "Nothing was selected.", Toast.LENGTH_LONG).show()
                 return@launch
             }
-            applyYamlBytes(bytes, "The config could not be read.") { state ->
+            applyYamlBytes(bytes, "The settings could not be read.") { state ->
                 initialState = state
                 testStatus = null
                 // Marks the imported content as unsaved edits (see above).
@@ -286,6 +452,13 @@ class SettingsActivity : ComponentActivity() {
     // confirmation, and nothing is saved until the user presses Save.
     private fun applyQrText(text: String) {
         when (val decoded = QrLogin.decode(text)) {
+            is QrLogin.Decode.SignIn -> {
+                if (SyncStore.load(this).signedIn) {
+                    Toast.makeText(this, "This phone is already signed in. Sign out first to use another account.", Toast.LENGTH_LONG).show()
+                } else {
+                    pendingSignIn = decoded
+                }
+            }
             is QrLogin.Decode.Ok -> applyYamlBytes(
                 decoded.yaml.toByteArray(Charsets.UTF_8),
                 "The QR code could not be read.",
@@ -295,10 +468,9 @@ class SettingsActivity : ComponentActivity() {
                         runCatching { ConfigStore.load(applicationContext).toSettingsState() }.getOrNull()
                     } ?: SettingsState()
                     val changes = SettingsLogic.endpointChanges(saved, scanned, editorDirty).toMutableList()
-                    if (decoded.pairUrl != null && decoded.pairCode != null) {
-                        pendingPair = decoded.pairUrl to decoded.pairCode
-                        changes.add("Pair this phone with the server at ${decoded.pairUrl} for sync.")
-                    }
+                    // Old OFFNOTE2 codes: settings only. Their pairing code
+                    // is ignored; signing in uses the new small code.
+                    oldPairingQr = decoded.pairCode != null
                     pendingQr = scanned to changes
                 }
             }
@@ -315,7 +487,7 @@ class SettingsActivity : ComponentActivity() {
             val result = withContext(Dispatchers.IO) {
                 try {
                     if (bytes.size > ConfigStore.MAX_CONFIG_BYTES) {
-                        return@withContext "Config is too large (limit 1 MB)."
+                        return@withContext "That file is too large."
                     }
                     val text = ConfigStore.sanitize(bytes.decodeToString())
                     // Validate before touching the editor: a bad import must
@@ -344,9 +516,9 @@ class SettingsActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     contentResolver.openOutputStream(uri)?.use { it.write(yaml.toByteArray(Charsets.UTF_8)) }
                 }
-                Toast.makeText(this@SettingsActivity, "Config exported.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@SettingsActivity, "Settings saved to file.", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                Toast.makeText(this@SettingsActivity, "The config could not be exported.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@SettingsActivity, "The settings could not be saved to file.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -377,5 +549,10 @@ class SettingsActivity : ComponentActivity() {
         val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("UTC")
         return fmt.format(Date())
+    }
+
+    private companion object {
+        const val MISMATCH_MESSAGE = "This phone already has notes from a different account. Sign out first, or use that account."
+        const val OLD_QR_MESSAGE = "Old QR: settings imported. To sign in, scan the new code from Settings > Sign in a phone."
     }
 }

@@ -12,21 +12,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.offnote.shared.settings.AppearancePrefs
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.offnote.shared.settings.ConnectionTypes
@@ -38,11 +42,14 @@ import com.offnote.shared.settings.UiRule
 import com.offnote.shared.settings.UiTranscription
 
 /**
- * Structured settings screen per the desktop reference: Connections
- * (list + type-dependent form + test note), Routing (default, tag rules,
- * Try-it preview), Config import/export. All state is editable here; the
+ * Settings in collapsible groups, most used first: Account & sync,
+ * Appearance, AFFiNE, Tags, Voice to text, Lock screen, More. Config-backed
+ * items (everything but Appearance) go through the Save/Discard flow; the
  * host validates/accepts via [onSave], runs the test note via [onTestNote]
- * and owns the YAML import/export pickers.
+ * and owns the YAML import/export pickers. Appearance is a device preference
+ * the host saves at once through [onThemeChange] / [onOpenAppToChange].
+ * Folder connections (markdown, obsidian, logseq) are filed by the PC, so
+ * they are listed read-only and can only be removed here.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,14 +91,31 @@ fun SettingsScreen(
     sync: UiSync = UiSync(),
     onSyncSignIn: (serverUrl: String, username: String, password: String) -> Unit = { _, _, _ -> },
     onSyncSignOut: () -> Unit = {},
+    /** "Sync audio recordings" device preference; null hides it. */
+    syncAudio: Boolean? = null,
+    onSyncAudioChange: (Boolean) -> Unit = {},
+    /**
+     * Bumped by the host when the saved config was replaced from outside
+     * the editor (account settings arrived). Resets both the editor and
+     * its saved baseline, so the new settings do not count as edits.
+     */
+    reloadRevision: Int = 0,
+    /** Null hides the Appearance group (hosts without device preferences). */
+    appearance: UiAppearance? = null,
+    onThemeChange: (String) -> Unit = {},
+    onOpenAppToChange: (String) -> Unit = {},
+    /** Null hides the Delivery log button. */
+    onDeliveryLog: (() -> Unit)? = null,
+    /** Short line under Delivery log, e.g. "2 notes not sent yet"; "" for the default. */
+    deliveryLogHint: String = "",
 ) {
-    var state by remember(initial, importRevision) { mutableStateOf(initial) }
+    var state by remember(initial, importRevision, reloadRevision) { mutableStateOf(initial) }
     // The baseline the editor is compared against: the last saved config
     // (updated on save), never the last import. Set once per editor
     // lifetime; imports must not touch it.
-    var baseline by remember { mutableStateOf(initial) }
+    var baseline by remember(reloadRevision) { mutableStateOf(initial) }
     var selectedIdx by remember(initial, importRevision) {
-        mutableStateOf(initial.connections.indices.firstOrNull())
+        mutableStateOf(SettingsLogic.firstEditableIndex(initial.connections))
     }
     var showToken by remember(initial, importRevision) { mutableStateOf(false) }
     var showApiKey by remember(initial, importRevision) { mutableStateOf(false) }
@@ -103,6 +127,10 @@ fun SettingsScreen(
     var syncUrl by remember(sync) { mutableStateOf(sync.serverUrl) }
     var syncUser by remember(sync) { mutableStateOf(sync.username) }
     var syncPass by remember(sync) { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    // Open groups; collapsed by default so the page reads as a short list.
+    var open by remember { mutableStateOf(emptySet<String>()) }
+    fun toggle(id: String) { open = if (id in open) open - id else open + id }
 
     val dirty = state != baseline
     LaunchedEffect(dirty) { onDirtyChange(dirty) }
@@ -110,7 +138,6 @@ fun SettingsScreen(
         if (discardRequest > 0 && dirty) confirmDiscard = true
     }
     val errors = SettingsLogic.validateConfig(state.connections, state.rules, state.default, state.transcription, state.configVersion)
-    val selected = selectedIdx?.let { state.connections.getOrNull(it) }
 
     fun edit(transform: (SettingsState) -> SettingsState) {
         state = transform(state)
@@ -149,229 +176,80 @@ fun SettingsScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             LazyColumn(
                 Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // ---------------------------------------------------- routing
-                item { SectionLabel("Where notes go") }
+                // ------------------------------------------- account & sync
                 item {
-                    Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth(),
+                    SettingsSection(
+                        title = "Account & sync",
+                        helper = if (sync.signedIn) "Signed in as ${sync.username}." else "Sign in to see your notes on every device.",
+                        expanded = "account" in open,
+                        onToggle = { toggle("account") },
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DropdownField(
-                                label = "Default connection",
-                                value = state.default?.let { name ->
-                                    if (state.connections.any { it.name == name }) name else "$name (missing)"
-                                } ?: "None selected",
-                                options = state.connections.map { it.name },
-                                onSelect = { edit { s -> s.copy(default = it) } },
+                        if (sync.signedIn) {
+                            Text(
+                                "Signed in as ${sync.username} on ${sync.serverUrl}.",
+                                style = MaterialTheme.typography.bodyMedium,
                             )
-                            if (state.rules.isEmpty()) {
-                                Text(
-                                    "No tag rules. Every note goes to the default connection.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            state.rules.forEachIndexed { ruleIndex, rule ->
+                            HelperText("Web, desktop and phone all use the same account.")
+                            if (syncAudio != null) {
                                 Row(
+                                    Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    OutlinedTextField(
-                                        value = rule.tag,
-                                        onValueChange = { raw ->
-                                            // A leading # typed in the tag box is stripped.
-                                            val tag = raw.removePrefix("#").trim()
-                                            edit { s ->
-                                                s.copy(rules = s.rules.mapIndexed { i, r -> if (i == ruleIndex) r.copy(tag = tag) else r })
-                                            }
-                                        },
-                                        label = { Text("Tag") },
-                                        singleLine = true,
-                                        shape = MaterialTheme.shapes.small,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text("→", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    DropdownField(
-                                        label = null,
-                                        value = rule.target.ifBlank { "Pick" },
-                                        options = state.connections.map { it.name },
-                                        onSelect = { edit { s -> s.copy(rules = s.rules.mapIndexed { i, r -> if (i == ruleIndex) r.copy(target = it) else r }) } },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    IconButton(onClick = { edit { s -> s.copy(rules = s.rules.filterIndexed { i, _ -> i != ruleIndex }) } }) {
-                                        Icon(Icons.Filled.Close, contentDescription = "Remove tag rule")
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Sync audio recordings", style = MaterialTheme.typography.bodyMedium)
+                                        HelperText(
+                                            if (syncAudio) "Voice notes can be played on your other devices."
+                                            else "Recordings stay on this phone. Their words still sync.",
+                                        )
                                     }
+                                    Switch(
+                                        checked = syncAudio,
+                                        onCheckedChange = onSyncAudioChange,
+                                        modifier = Modifier.semantics { contentDescription = "Sync audio recordings" },
+                                    )
                                 }
                             }
-                            TextButton(onClick = {
-                                edit { s ->
-                                    s.copy(rules = s.rules + UiRule("", s.connections.firstOrNull()?.name.orEmpty()))
-                                }
-                            }) { Text("Add tag rule") }
-                        }
-                    }
-                }
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Try it — type a sample note", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            OutlinedTextField(
-                                value = tryText,
-                                onValueChange = { tryText = it },
-                                placeholder = { Text("Add #tags to see where it goes") },
-                                singleLine = true,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            val tags = SettingsLogic.extractTags(tryText)
-                            val targets = SettingsLogic.resolveTargets(SettingsLogic.rulesToMap(state.rules), state.default, tags)
-                            Text(
-                                (if (tags.isEmpty()) "No tags found" else "Tags found: " + tags.joinToString(" ") { "#$it" }) +
-                                    " · Goes to: " +
-                                    (if (targets.isEmpty()) "nowhere (set a default connection)" else targets.joinToString(", ")),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                // ------------------------------------------------ connections
-                item { SectionLabel("Connections") }
-                itemsIndexed(state.connections) { index, connection ->
-                    val selectedHere = index == selectedIdx
-                    val check = SettingsLogic.validateConnection(
-                        connection,
-                        state.connections.filter { it !== connection }.map { it.name }.toSet(),
-                    )
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        border = if (selectedHere) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedIdx = index; showToken = false },
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(connection.name.ifBlank { "(unnamed)" }, style = MaterialTheme.typography.titleSmall)
+                            if (sync.status.isNotBlank()) {
                                 Text(
-                                    subLine(connection),
+                                    sync.status,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (!check.valid) {
-                                Text(
-                                    "invalid",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.error,
+                            OutlinedButton(
+                                onClick = onSyncSignOut,
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                shape = CircleShape,
+                            ) { Text("Sign out of this phone") }
+                        } else {
+                            Button(
+                                onClick = onScanQr,
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = CircleShape,
+                            ) { Text("Scan QR to sign in", style = MaterialTheme.typography.labelLarge) }
+                            HelperText("On the website or your PC, open Settings and choose Sign in a phone, then scan the code.")
+                            TextButton(
+                                onClick = { showPassword = !showPassword },
+                                modifier = Modifier.fillMaxWidth().semantics {
+                                    stateDescription = if (showPassword) "expanded" else "collapsed"
+                                },
+                            ) {
+                                Text("Use a password instead", modifier = Modifier.weight(1f))
+                                Icon(
+                                    if (showPassword) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = null,
                                 )
                             }
-                            if (state.default == connection.name) {
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                ) {
-                                    Text(
-                                        "Default",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                selected?.let { connection ->
-                    item {
-                        ConnectionForm(
-                            connection = connection,
-                            showToken = showToken,
-                            onShowTokenChange = { showToken = it },
-                            onChange = { updated ->
-                                val oldName = connection.name
-                                edit { s ->
-                                    val withConn = s.copy(
-                                        connections = s.connections.map { if (it.name == oldName) updated else it },
-                                    )
-                                    // Rename propagation per desktop: tag rules
-                                    // and the default follow the new name.
-                                    if (updated.name != oldName) {
-                                        SettingsLogic.renameConnection(withConn, oldName, updated.name)
-                                    } else withConn
-                                }
-                            },
-                            onTestNote = { onTestNote(connection) },
-                            onRemove = { confirmRemove = connection },
-                            testRunning = testRunning,
-                            testStatus = if (selectedIdx != null) testStatus else null,
-                            cleartextBlocked = cleartextBlocked,
-                        )
-                    }
-                }
-                item {
-                    OutlinedButton(
-                        onClick = {
-                            edit { s ->
-                                s.copy(connections = s.connections + UiConnection(SettingsLogic.nextConnectionName(s.connections.map { it.name }), ConnectionTypes.MARKDOWN))
-                            }
-                            selectedIdx = state.connections.size - 1
-                            showToken = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                        shape = CircleShape,
-                    ) { Text("Add connection") }
-                }
-
-                // -------------------------------------------------------- sync
-                item { SectionLabel("Sync") }
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                "Sync finished notes with the web hub so every device shows " +
-                                    "them. Sign in once per phone; the password is never stored, " +
-                                    "only a per-device token in encrypted storage.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (sync.signedIn) {
-                                Text(
-                                    "Signed in as ${sync.username} on ${sync.serverUrl}.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                OutlinedButton(
-                                    onClick = onSyncSignOut,
-                                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                                    shape = CircleShape,
-                                ) { Text("Sign out of sync") }
-                            } else {
+                            if (showPassword) {
+                                HelperText("Your password is used once and is not kept. The phone keeps only a key.")
                                 OutlinedTextField(
                                     value = syncUrl,
                                     onValueChange = { syncUrl = it.trim() },
-                                    label = { Text("Server URL") },
-                                    placeholder = { Text("http://192.168.0.8:8091") },
+                                    label = { Text("Server address") },
+                                    placeholder = { Text("https://notes.example.com") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                     shape = MaterialTheme.shapes.small,
@@ -396,12 +274,12 @@ fun SettingsScreen(
                                     shape = MaterialTheme.shapes.small,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Button(
+                                OutlinedButton(
                                     onClick = { onSyncSignIn(syncUrl, syncUser, syncPass) },
                                     enabled = syncUrl.isNotBlank() && syncUser.isNotBlank() && syncPass.isNotEmpty(),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    modifier = Modifier.fillMaxWidth().height(44.dp),
                                     shape = CircleShape,
-                                ) { Text("Sign in and sync", style = MaterialTheme.typography.labelLarge) }
+                                ) { Text("Sign in") }
                             }
                             if (sync.status.isNotBlank()) {
                                 Text(
@@ -414,169 +292,351 @@ fun SettingsScreen(
                     }
                 }
 
-                // ----------------------------------------------- lockscreen
-                item { SectionLabel("Lock screen") }
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                "Capture without unlocking: on the lock screen, pull down the " +
-                                    "notification shade and reply to the Offnote notification. " +
-                                    "The home-screen widget and the Quick Settings tile open capture " +
-                                    "in one tap. Samsung lock screens do not accept third-party " +
-                                    "widgets, so the notification reply is the way there.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // ---------------------------------------------- appearance
+                // Saved on this phone straight away; not part of the config.
+                if (appearance != null) {
+                    item {
+                        SettingsSection(
+                            title = "Appearance",
+                            helper = "${AppearancePrefs.themeLabel(appearance.theme)} theme · opens to ${AppearancePrefs.openAppToLabel(appearance.openAppTo)}",
+                            expanded = "appearance" in open,
+                            onToggle = { toggle("appearance") },
+                        ) {
+                            DropdownField(
+                                label = "Theme",
+                                value = AppearancePrefs.themeLabel(appearance.theme),
+                                options = appearance.themeOptions,
+                                labelOf = { AppearancePrefs.themeLabel(it) },
+                                onSelect = onThemeChange,
                             )
-                            if (onLockscreenCheck != null) {
-                                OutlinedButton(
-                                    onClick = { lockscreenStatus = onLockscreenCheck() },
-                                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                                    shape = CircleShape,
-                                ) { Text("Check capture notification") }
-                                if (lockscreenStatus.isNotBlank()) {
+                            if (AppearancePrefs.THEME_WALLPAPER in appearance.themeOptions) {
+                                HelperText("Wallpaper colours take their tones from your phone's wallpaper.")
+                            }
+                            DropdownField(
+                                label = "Open app to",
+                                value = AppearancePrefs.openAppToLabel(appearance.openAppTo),
+                                options = AppearancePrefs.OPEN_TARGETS,
+                                labelOf = { AppearancePrefs.openAppToLabel(it) },
+                                onSelect = onOpenAppToChange,
+                            )
+                            HelperText("What the app icon opens. The widget, tile and lock screen always open a new note.")
+                        }
+                    }
+                }
+
+                // -------------------------------------------------- AFFiNE
+                item {
+                    val affineCount = state.connections.count { it.type == ConnectionTypes.AFFINE }
+                    SettingsSection(
+                        title = "Destinations",
+                        helper = when (affineCount) {
+                            0 -> "Not connected yet."
+                            1 -> "1 connection."
+                            else -> "$affineCount connections."
+                        },
+                        expanded = "affine" in open,
+                        onToggle = { toggle("affine") },
+                    ) {
+                        HelperText("Where your notes are sent. Ask whoever set up your AFFiNE server for these details.")
+                        state.connections.forEachIndexed { index, connection ->
+                            if (ConnectionTypes.isPcOnly(connection.type)) {
+                                // Folder connections are filed by the PC: shown, never edited here.
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Text(
-                                        lockscreenStatus,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        ConnectionTypes.choiceLabel(connection),
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = { confirmRemove = connection },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    ) { Text("Remove") }
+                                }
+                            } else {
+                                val selectedHere = index == selectedIdx
+                                val check = SettingsLogic.validateConnection(
+                                    connection,
+                                    state.connections.filter { it !== connection }.map { it.name }.toSet(),
+                                )
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = if (selectedHere) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedIdx = index; showToken = false },
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(connection.name.ifBlank { "(unnamed)" }, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                subLine(connection),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (!check.valid) {
+                                            Text("Needs a fix", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                                if (selectedHere) {
+                                    ConnectionForm(
+                                        connection = connection,
+                                        showToken = showToken,
+                                        onShowTokenChange = { showToken = it },
+                                        onChange = { updated ->
+                                            val oldName = connection.name
+                                            edit { s ->
+                                                val withConn = s.copy(
+                                                    connections = s.connections.map { if (it.name == oldName) updated else it },
+                                                )
+                                                // Rename propagation per desktop: tag rules
+                                                // and the default follow the new name.
+                                                if (updated.name != oldName) {
+                                                    SettingsLogic.renameConnection(withConn, oldName, updated.name)
+                                                } else withConn
+                                            }
+                                        },
+                                        onTestNote = { onTestNote(connection) },
+                                        onRemove = { confirmRemove = connection },
+                                        testRunning = testRunning,
+                                        testStatus = testStatus,
+                                        cleartextBlocked = cleartextBlocked,
                                     )
                                 }
                             }
                         }
+                        OutlinedButton(
+                            onClick = {
+                                edit { s -> s.copy(connections = s.connections + SettingsLogic.newConnection(s.connections)) }
+                                selectedIdx = state.connections.size - 1
+                                showToken = false
+                            },
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            shape = CircleShape,
+                        ) { Text("Add connection") }
                     }
                 }
 
-                // -------------------------------------------- transcription
-                item { SectionLabel("Voice to text") }
+                // ---------------------------------------------------- tags
                 item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth(),
+                    val nameLabel = { name: String -> SettingsLogic.choiceLabel(state.connections, name) }
+                    SettingsSection(
+                        title = "Tags",
+                        helper = "Type #tags in a note to choose where it goes.",
+                        expanded = "tags" in open,
+                        onToggle = { toggle("tags") },
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = state.transcription.baseUrl,
-                                onValueChange = { raw ->
-                                    edit { s -> s.copy(transcription = s.transcription.copy(baseUrl = raw.trim())) }
-                                },
-                                label = { Text("API base URL") },
-                                placeholder = { Text("https://api.openai.com/v1") },
-                                singleLine = true,
-                                shape = MaterialTheme.shapes.small,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        DropdownField(
+                            label = "Notes without a tag rule go to",
+                            value = state.default?.let { name ->
+                                if (state.connections.any { it.name == name }) nameLabel(name) else "$name (missing)"
+                            } ?: "Not chosen",
+                            options = state.connections.map { it.name },
+                            labelOf = nameLabel,
+                            onSelect = { edit { s -> s.copy(default = it) } },
+                        )
+                        if (state.rules.isEmpty()) {
+                            HelperText("No tag rules yet, so every note goes to the place above.")
+                        }
+                        state.rules.forEachIndexed { ruleIndex, rule ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = state.transcription.apiKey,
-                                onValueChange = { raw ->
-                                    edit { s -> s.copy(transcription = s.transcription.copy(apiKey = raw)) }
-                                },
-                                label = { Text("API key") },
-                                isError = state.transcription.apiKey.isNotBlank() && !SettingsLogic.isTokenValid(state.transcription.apiKey),
-                                singleLine = true,
-                                visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    TextButton(onClick = { showApiKey = !showApiKey }) {
-                                        Text(if (showApiKey) "Hide" else "Show")
-                                    }
-                                },
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = state.transcription.model,
-                                onValueChange = { raw ->
-                                    edit { s -> s.copy(transcription = s.transcription.copy(model = raw.trim())) }
-                                },
-                                label = { Text("Model") },
-                                placeholder = { Text("whisper-1") },
-                                singleLine = true,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            DropdownField(
-                                label = "When I stop a recording",
-                                value = transcribeModeLabel(state.transcription.defaultMode),
-                                options = transcribeModeOptions.map { it.second },
-                                onSelect = { label ->
-                                    val mode = transcribeModeOptions.first { it.second == label }.first
-                                    edit { s -> s.copy(transcription = s.transcription.copy(defaultMode = mode)) }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            DropdownField(
-                                label = "Recording quality",
-                                value = audioQualityLabel(state.transcription.audioQuality),
-                                options = audioQualityOptions.map { it.second },
-                                onSelect = { label ->
-                                    val quality = audioQualityOptions.first { it.second == label }.first
-                                    edit { s -> s.copy(transcription = s.transcription.copy(audioQuality = quality)) }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Text(
-                                "Compact is about 0.4 MB a minute, Standard 0.7, High 1. " +
-                                    "Higher quality helps when the service mishears.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                "Any OpenAI-compatible speech-to-text service (OpenAI Whisper, Groq, " +
-                                    "a self-hosted server). With one set, a recording's words are written " +
-                                    "down into a normal note that is delivered, and the audio is kept " +
-                                    "alongside it. Leave the service empty and recordings stay on this " +
-                                    "phone; adding one later starts writing down past recordings. " +
-                                    "The key is stored encrypted and never shown in errors.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            ) {
+                                OutlinedTextField(
+                                    value = rule.tag,
+                                    onValueChange = { raw ->
+                                        // A leading # typed in the tag box is stripped.
+                                        val tag = raw.removePrefix("#").trim()
+                                        edit { s ->
+                                            s.copy(rules = s.rules.mapIndexed { i, r -> if (i == ruleIndex) r.copy(tag = tag) else r })
+                                        }
+                                    },
+                                    label = { Text("Tag") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text("→", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                DropdownField(
+                                    label = null,
+                                    value = rule.target.ifBlank { "Pick" }.let { if (rule.target.isBlank()) it else nameLabel(it) },
+                                    options = state.connections.map { it.name },
+                                    labelOf = nameLabel,
+                                    onSelect = { edit { s -> s.copy(rules = s.rules.mapIndexed { i, r -> if (i == ruleIndex) r.copy(target = it) else r }) } },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(onClick = { edit { s -> s.copy(rules = s.rules.filterIndexed { i, _ -> i != ruleIndex }) } }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove tag rule")
+                                }
+                            }
+                        }
+                        TextButton(onClick = {
+                            edit { s ->
+                                val firstTarget = s.connections.firstOrNull { !ConnectionTypes.isPcOnly(it.type) } ?: s.connections.firstOrNull()
+                                s.copy(rules = s.rules + UiRule("", firstTarget?.name.orEmpty()))
+                            }
+                        }) { Text("Add tag rule") }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Try it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = tryText,
+                            onValueChange = { tryText = it },
+                            placeholder = { Text("Type a sample note with #tags") },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val tags = SettingsLogic.extractTags(tryText)
+                        val targets = SettingsLogic.resolveTargets(SettingsLogic.rulesToMap(state.rules), state.default, tags)
+                        HelperText(
+                            (if (tags.isEmpty()) "No tags found" else "Tags found: " + tags.joinToString(" ") { "#$it" }) +
+                                " · Goes to: " +
+                                (if (targets.isEmpty()) "nowhere yet (choose a place above)" else targets.joinToString(", ") { nameLabel(it) }),
+                        )
+                    }
+                }
+
+                // ------------------------------------------- voice to text
+                item {
+                    SettingsSection(
+                        title = "Voice to text",
+                        helper = if (state.transcription.baseUrl.isBlank()) "Off. Recordings stay as audio." else "On. Recordings are written down as text.",
+                        expanded = "voice" in open,
+                        onToggle = { toggle("voice") },
+                    ) {
+                        HelperText("Optional. Any OpenAI-compatible speech-to-text service. Leave empty to keep audio only.")
+                        OutlinedTextField(
+                            value = state.transcription.baseUrl,
+                            onValueChange = { raw ->
+                                edit { s -> s.copy(transcription = s.transcription.copy(baseUrl = raw.trim())) }
+                            },
+                            label = { Text("Service address") },
+                            placeholder = { Text("https://api.openai.com/v1") },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.small,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = state.transcription.apiKey,
+                            onValueChange = { raw ->
+                                edit { s -> s.copy(transcription = s.transcription.copy(apiKey = raw)) }
+                            },
+                            label = { Text("API key") },
+                            isError = state.transcription.apiKey.isNotBlank() && !SettingsLogic.isTokenValid(state.transcription.apiKey),
+                            singleLine = true,
+                            visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                TextButton(onClick = { showApiKey = !showApiKey }) {
+                                    Text(if (showApiKey) "Hide" else "Show")
+                                }
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = state.transcription.model,
+                            onValueChange = { raw ->
+                                edit { s -> s.copy(transcription = s.transcription.copy(model = raw.trim())) }
+                            },
+                            label = { Text("Model") },
+                            placeholder = { Text("whisper-1") },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            "Recording",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        DropdownField(
+                            label = "When I stop a recording",
+                            value = transcribeModeLabel(state.transcription.defaultMode),
+                            options = transcribeModeOptions.map { it.first },
+                            labelOf = { transcribeModeLabel(it) },
+                            onSelect = { mode -> edit { s -> s.copy(transcription = s.transcription.copy(defaultMode = mode)) } },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DropdownField(
+                            label = "Recording quality",
+                            value = audioQualityLabel(state.transcription.audioQuality),
+                            options = audioQualityOptions.map { it.first },
+                            labelOf = { audioQualityLabel(it) },
+                            onSelect = { quality -> edit { s -> s.copy(transcription = s.transcription.copy(audioQuality = quality)) } },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        HelperText("Compact is about 0.4 MB a minute, Standard 0.7, High 1. Higher helps when words are misheard.")
+                    }
+                }
+
+                // --------------------------------------------- lock screen
+                if (onLockscreenCheck != null) {
+                    item {
+                        SettingsSection(
+                            title = "Lock screen",
+                            helper = "Write a note without unlocking.",
+                            expanded = "lock" in open,
+                            onToggle = { toggle("lock") },
+                        ) {
+                            HelperText("On the lock screen, pull down the notifications and reply to the Offnote one.")
+                            OutlinedButton(
+                                onClick = { lockscreenStatus = onLockscreenCheck() },
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                shape = CircleShape,
+                            ) { Text("Check it works") }
+                            if (lockscreenStatus.isNotBlank()) HelperText(lockscreenStatus)
                         }
                     }
                 }
 
-                // ----------------------------------------------------- config
-                item { SectionLabel("Backup & import") }
+                // ---------------------------------------------------- more
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsSection(
+                        title = "More",
+                        helper = deliveryLogHint.ifBlank { "Delivery log, backup and about." },
+                        expanded = "more" in open,
+                        onToggle = { toggle("more") },
+                    ) {
+                        if (onDeliveryLog != null) {
+                            OutlinedButton(
+                                onClick = onDeliveryLog,
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                shape = CircleShape,
+                            ) { Text("Delivery log") }
+                            HelperText("See where each note was sent, and try again if one was not.")
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(
                                 onClick = onImportYaml,
                                 modifier = Modifier.weight(1f).height(44.dp),
                                 shape = CircleShape,
-                            ) { Text("Import YAML") }
+                            ) { Text("Restore settings from file") }
                             OutlinedButton(
                                 onClick = { onExportYaml(SettingsYaml.compose(state)) },
                                 modifier = Modifier.weight(1f).height(44.dp),
                                 shape = CircleShape,
-                            ) { Text("Export") }
+                            ) { Text("Save settings to file") }
                         }
+                        HelperText("A backup copy of your settings. Restoring fills this screen; press Save to apply.")
                         OutlinedButton(
-                            onClick = onScanQr,
+                            onClick = onAbout,
                             modifier = Modifier.fillMaxWidth().height(44.dp),
                             shape = CircleShape,
-                        ) { Text("Scan QR from desktop") }
-                        Text(
-                            "Shows the desktop code in Offnote Settings, Phone login. " +
-                                "Scanning fills this editor; press Save to apply.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        ) { Text("About Offnote") }
                     }
-                }
-
-                // ------------------------------------------------------ about
-                item { SectionLabel("About") }
-                item {
-                    OutlinedButton(
-                        onClick = onAbout,
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                        shape = CircleShape,
-                    ) { Text("About Offnote") }
                 }
             }
 
@@ -629,7 +689,8 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     edit { s -> s.copy(connections = s.connections.filter { it.name != connection.name }) }
-                    if (selected?.name == connection.name) selectedIdx = null
+                    // Indexes shift after a removal: close the form.
+                    selectedIdx = null
                     confirmRemove = null
                 }) { Text("Remove") }
             },
@@ -693,20 +754,66 @@ data class UiSync(
     val status: String = "",
 )
 
+/** Device-only appearance choices shown in Settings (see AppearancePrefs). */
+data class UiAppearance(
+    val theme: String = AppearancePrefs.THEME_SYSTEM,
+    val openAppTo: String = AppearancePrefs.OPEN_NEW_NOTE,
+    /** Theme ids offered on this device; Wallpaper only where supported. */
+    val themeOptions: List<String> = AppearancePrefs.THEMES - AppearancePrefs.THEME_WALLPAPER,
+)
+
+/** One collapsible group: a title, one short helper line, and its content when open. */
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
-    )
+private fun SettingsSection(
+    title: String,
+    helper: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
+                .semantics(mergeDescendants = true) {
+                    heading()
+                    stateDescription = if (expanded) "expanded" else "collapsed"
+                }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(helper, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(
+                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content,
+            )
+        }
+    }
 }
 
-private fun subLine(connection: UiConnection): String = when {
-    ConnectionTypes.isFileBased(connection.type) -> "${ConnectionTypes.label(connection.type)} · ${connection.path.ifBlank { "(no folder)" }}"
-    else -> "${ConnectionTypes.label(connection.type)} · ${connection.sidecarUrl.ifBlank { "(no sidecar URL)" }}"
+@Composable
+private fun HelperText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+
+private fun subLine(connection: UiConnection): String =
+    "${ConnectionTypes.label(connection.type)} · ${connection.sidecarUrl.ifBlank { "(no address yet)" }}"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -723,12 +830,12 @@ private fun ConnectionForm(
 ) {
     val check = SettingsLogic.validateConnection(connection, emptySet())
 
-    Card(
+    Surface(
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = connection.name,
                 onValueChange = { onChange(connection.copy(name = it)) },
@@ -739,37 +846,15 @@ private fun ConnectionForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 modifier = Modifier.fillMaxWidth(),
             )
-            DropdownField(
-                label = "Type",
-                value = ConnectionTypes.label(connection.type),
-                options = ConnectionTypes.ALL.map { ConnectionTypes.label(it) },
-                onSelect = { label ->
-                    onChange(connection.copy(type = ConnectionTypes.ALL.first { ConnectionTypes.label(it) == label }))
-                },
-            )
+            // The phone only adds AFFiNE connections, so there is no type picker.
             if (check.fields.type) FieldError("Unknown connection type.")
 
-            if (ConnectionTypes.isFileBased(connection.type)) {
-                OutlinedTextField(
-                    value = connection.path,
-                    onValueChange = { onChange(connection.copy(path = it)) },
-                    label = { Text("Folder path") },
-                    isError = check.fields.path,
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (check.fields.path) FieldError("This connection needs a folder path.")
-                Text(
-                    "Resolved under this app's private storage on the phone.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (connection.type == ConnectionTypes.AFFINE) {
+            if (connection.type == ConnectionTypes.AFFINE) {
                 OutlinedTextField(
                     value = connection.sidecarUrl,
                     onValueChange = { onChange(connection.copy(sidecarUrl = it.trim())) },
-                    label = { Text("Sidecar URL") },
+                    label = { Text("AFFiNE bridge address") },
+                    placeholder = { Text("Ask whoever set up your AFFiNE server") },
                     isError = check.fields.sidecarUrl,
                     singleLine = true,
                     shape = MaterialTheme.shapes.small,
@@ -777,7 +862,7 @@ private fun ConnectionForm(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (check.fields.sidecarUrl) {
-                    FieldError(if (connection.sidecarUrl.isBlank()) "This connection needs a sidecar URL." else "The sidecar URL must start with http:// or https://.")
+                    FieldError("Enter the bridge address (it starts with https://).")
                 }
                 // Cleartext HTTP sends the token unencrypted - warn per the README.
                 // Release builds refuse cleartext outright, so say so plainly.
@@ -785,9 +870,9 @@ private fun ConnectionForm(
                     val blocked = cleartextBlocked && SettingsLogic.isRemoteCleartext(connection.sidecarUrl)
                     Text(
                         if (blocked) {
-                            "This app only connects over https://. Notes to this http:// address will fail; use an https:// sidecar URL (for plain-http servers, put TLS in front, e.g. tailscale serve)."
+                            "This app only connects over https://, so notes to this address will not arrive. Use an address that starts with https://."
                         } else {
-                            "http:// sends the token unencrypted. Prefer https:// on a trusted network."
+                            "This address is not encrypted. Only use it on your home network."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
@@ -796,7 +881,8 @@ private fun ConnectionForm(
                 OutlinedTextField(
                     value = connection.sidecarToken,
                     onValueChange = { onChange(connection.copy(sidecarToken = it)) },
-                    label = { Text("Sidecar token") },
+                    label = { Text("Access key") },
+                    placeholder = { Text("Ask whoever set up your AFFiNE server") },
                     isError = check.fields.sidecarToken,
                     singleLine = true,
                     visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
@@ -810,18 +896,19 @@ private fun ConnectionForm(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (check.fields.sidecarToken) {
-                    FieldError(if (connection.sidecarToken.isBlank()) "This connection needs a sidecar token." else "The token must be visible ASCII only (no spaces, line breaks or non-ASCII).")
+                    FieldError(if (connection.sidecarToken.isBlank()) "Enter the access key." else "The token must be visible ASCII only (no spaces, line breaks or non-ASCII).")
                 }
                 OutlinedTextField(
                     value = connection.sidecarConnector,
                     onValueChange = { onChange(connection.copy(sidecarConnector = it.trim())) },
-                    label = { Text("Connector") },
+                    label = { Text("Workspace name") },
+                    placeholder = { Text("Ask whoever set up your AFFiNE server") },
                     isError = check.fields.sidecarConnector,
                     singleLine = true,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (check.fields.sidecarConnector) FieldError("This connection needs a sidecar connector name.")
+                if (check.fields.sidecarConnector) FieldError("Enter the workspace name.")
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -847,7 +934,7 @@ private fun ConnectionForm(
     }
 }
 
-/** Compact dropdown for type / default connection / rule targets. */
+/** Compact dropdown for theme / default connection / rule targets. */
 @Composable
 private fun DropdownField(
     label: String?,
@@ -855,6 +942,8 @@ private fun DropdownField(
     options: List<String>,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Menu text for an option; [onSelect] always gets the option itself. */
+    labelOf: (String) -> String = { it },
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(modifier) {
@@ -870,13 +959,20 @@ private fun DropdownField(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                // One line: long labels (folder connections) are cut short here, shown in full in the menu.
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(option) },
+                        text = { Text(labelOf(option)) },
                         onClick = {
                             expanded = false
                             onSelect(option)
@@ -903,4 +999,41 @@ fun SettingsErrorScreen(message: String, onClose: () -> Unit) {
         Text(message, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
         Button(onClick = onClose) { Text("Close") }
     }
+}
+
+/** Asks before a scanned sign-in code signs this phone in to [origin] (scheme://host:port). */
+@Composable
+fun SignInConfirmDialog(origin: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Sign in to $origin?") },
+        text = {
+            Text(
+                "Only continue if this is your own Offnote server.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Sign in") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
+}
+
+/**
+ * The account has no shared settings yet: this phone's destinations and
+ * voice-to-text key go to it only when the person says so.
+ */
+@Composable
+fun ShareSettingsDialog(onShare: () -> Unit, onNotNow: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNotNow,
+        title = { Text("Share this phone's settings?") },
+        text = {
+            Text(
+                "This account has no settings yet. Share this phone's destinations and voice-to-text key with it?",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = { TextButton(onClick = onShare) { Text("Share") } },
+        dismissButton = { TextButton(onClick = onNotNow) { Text("Not now") } },
+    )
 }

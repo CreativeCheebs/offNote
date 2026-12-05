@@ -4,6 +4,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,6 +135,64 @@ class MigrationTest {
         }
         db.query("SELECT data FROM notes WHERE processed = 0").use { cursor ->
             assertEquals(1, cursor.count)
+        }
+        db.close()
+    }
+
+    /**
+     * Tests the v5 -> v6 migration (adds the attachment columns for syncing
+     * voice notes and drawings). Queued, failed and delivered notes keep
+     * their state bit-for-bit; every row starts with no attachment info,
+     * not uploaded and not available.
+     */
+    @Test
+    fun migrate5To6_preservesQueuedAndFailedNotes() {
+        helper.createDatabase(DB_NAME, 5).apply {
+            execSQL(
+                "INSERT INTO notes (created_at, data, tags, targets, processed, processed_at, error, source, draft, kind, transcribe_state, uuid, synced) " +
+                    "VALUES ('2026-01-01T00:00:00Z', 'queued note', 'a', 'markdown', 0, NULL, NULL, 'android', 0, 'text', 'none', 'u1', 0)",
+            )
+            execSQL(
+                "INSERT INTO notes (created_at, data, tags, targets, processed, processed_at, error, source, draft, kind, transcribe_state, uuid, synced) " +
+                    "VALUES ('2026-01-01T00:00:01Z', 'audio/a.m4a', '', 'affine', 0, NULL, 'sidecar down', 'android', 0, 'voice', 'failed', 'u2', 0)",
+            )
+            execSQL(
+                "INSERT INTO notes (created_at, data, tags, targets, processed, processed_at, error, source, draft, kind, transcribe_state, uuid, synced) " +
+                    "VALUES ('2026-01-01T00:00:02Z', 'ink/b.png', '', 'markdown', 1, '2026-01-01T00:00:03Z', NULL, 'android', 0, 'ink', 'none', 'u3', 1)",
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            DB_NAME, 6, true,
+            NoteDatabase.MIGRATION_1_2, NoteDatabase.MIGRATION_2_3, NoteDatabase.MIGRATION_3_4,
+            NoteDatabase.MIGRATION_4_5, NoteDatabase.MIGRATION_5_6,
+        )
+        db.query(
+            "SELECT data, processed, error, kind, transcribe_state, uuid, synced, attachment_sha256, attachment_mime, " +
+                "attachment_size, attachment_uploaded, attachment_available FROM notes ORDER BY id",
+        ).use { c ->
+            assertEquals(3, c.count)
+            val expected = listOf(
+                listOf("queued note", 0, null, "text", "none", "u1", 0),
+                listOf("audio/a.m4a", 0, "sidecar down", "voice", "failed", "u2", 0),
+                listOf("ink/b.png", 1, null, "ink", "none", "u3", 1),
+            )
+            for (row in expected) {
+                c.moveToNext()
+                assertEquals(row[0], c.getString(0))
+                assertEquals(row[1], c.getInt(1))
+                assertEquals(row[2], if (c.isNull(2)) null else c.getString(2))
+                assertEquals(row[3], c.getString(3))
+                assertEquals(row[4], c.getString(4))
+                assertEquals(row[5], c.getString(5))
+                assertEquals(row[6], c.getInt(6))
+                assertTrue(c.isNull(7))
+                assertTrue(c.isNull(8))
+                assertTrue(c.isNull(9))
+                assertEquals(0, c.getInt(10))
+                assertEquals(0, c.getInt(11))
+            }
         }
         db.close()
     }

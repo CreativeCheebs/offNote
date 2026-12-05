@@ -22,6 +22,7 @@
     <string name="about_privacy_label">Privacy</string>
     <string name="about_changes_label">What’s new</string>
     <string-array name="about_changes">
+        <item>1.9: Notes grid with search, Delivery log in Settings, theme and \"Open app to\" choices.</item>
         <item>1.7: Sync notes with the web hub and pair from desktop.</item>
         <item>1.6: Updated app icon and lock-screen guidance.</item>
         <item>1.5: Voice improvements, safer delivery, and matching note formats.</item>

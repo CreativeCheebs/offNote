@@ -28,14 +28,14 @@ class QrLoginTest {
     fun decode_v2PairingEnvelope() {
         val yaml = "connections: []\nrouting:\n  tags: {}\n  default: \"\"\n"
         val json = org.json.JSONObject()
-            .put("url", "http://192.168.0.8:8091")
+            .put("url", "http://192.168.1.20:8091")
             .put("code", "abcdef123456")
             .put("yaml", yaml)
             .toString()
         val decoded = QrLogin.decode(QrLogin.PREFIX_V2 + Base64.getEncoder().encodeToString(json.toByteArray(Charsets.UTF_8)))
         assertTrue(decoded is QrLogin.Decode.Ok)
         val ok = decoded as QrLogin.Decode.Ok
-        assertEquals("http://192.168.0.8:8091", ok.pairUrl)
+        assertEquals("http://192.168.1.20:8091", ok.pairUrl)
         assertEquals("abcdef123456", ok.pairCode)
         assertTrue(ok.yaml.contains("connections:"))
         // v1 payloads carry no pairing.
@@ -101,5 +101,41 @@ class QrLoginTest {
         val parsed = ConfigStore.parse(yaml)
         assertTrue(parsed.connections.isEmpty())
         assertEquals("", parsed.routing.default ?: "")
+    }
+
+    // ----------------------------------------- small sign-in code (v3)
+
+    @Test
+    fun decode_signInLink() {
+        val d = QrLogin.decode("offnote://signin?server=https%3A%2F%2Fnotes.example.com%3A8443%2F&code=0a1b2c3d4e5f6a7b8c")
+        assertEquals(QrLogin.Decode.SignIn("https://notes.example.com:8443", "0a1b2c3d4e5f6a7b8c"), d)
+        val http = QrLogin.decode("offnote://signin?code=abc_DEF-12&server=http%3A%2F%2F192.168.1.20%3A8091")
+        assertEquals(QrLogin.Decode.SignIn("http://192.168.1.20:8091", "abc_DEF-12"), http)
+        // A sub-path base URL is kept.
+        val sub = QrLogin.decode("offnote://signin?server=https%3A%2F%2Fh.example%2Foffnote&code=abcdef")
+        assertEquals(QrLogin.Decode.SignIn("https://h.example/offnote", "abcdef"), sub)
+    }
+
+    @Test
+    fun decode_signInRejectsBadLinks() {
+        fun bad(text: String) = assertTrue(text, QrLogin.decode(text) is QrLogin.Decode.Error)
+        bad("offnote://signin?server=ftp%3A%2F%2Fh.example&code=abcdef")
+        bad("offnote://signin?server=javascript%3Aalert(1)&code=abcdef")
+        bad("offnote://signin?server=https%3A%2F%2Fuser%3Apw%40h.example&code=abcdef")
+        bad("offnote://signin?server=https%3A%2F%2F&code=abcdef")
+        bad("offnote://signin?server=&code=abcdef")
+        bad("offnote://signin?server=https%3A%2F%2Fh.example&code=abc")
+        bad("offnote://signin?server=https%3A%2F%2Fh.example&code=" + "a".repeat(65))
+        bad("offnote://signin?server=https%3A%2F%2Fh.example&code=abc%20def")
+        bad("offnote://signin?server=https%3A%2F%2Fh.example")
+        bad("offnote://signin?server=https%3A%2F%2Fh.example&code=abcdef&code=ghijkl")
+        bad("offnote://signin?server=https%3A%2F%2Fh.example%3Fx%3D1&code=abcdef")
+        bad("offnote://signin?server=%E0%A4%A&code=abcdef")
+    }
+
+    @Test
+    fun decode_signInErrorNeverEchoesCode() {
+        val d = QrLogin.decode("offnote://signin?server=ftp%3A%2F%2Fh&code=secret123") as QrLogin.Decode.Error
+        assertTrue(!d.message.contains("secret123"))
     }
 }

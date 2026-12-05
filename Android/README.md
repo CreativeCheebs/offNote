@@ -19,8 +19,14 @@ note waits and is retried automatically. Nothing is lost.
 - **Tags decide where a note goes.** Write `#work call the dentist` and the note
   goes to whatever you linked to `work`. Notes with no matching tag go to your
   default connection.
-- **Outbox**: the 50 most recent notes and whether each was delivered, is
-  pending, or failed.
+- **Notes**: a grid of note cards with "Search your notes" and a **New note**
+  button. Settings → More → **Delivery log** shows whether each note was sent,
+  is waiting, or was not sent, with **Try again**.
+- **Appearance**: Settings → Appearance picks the theme (System, Light, Dark,
+  or Wallpaper colours on Android 12+) and whether the app icon opens a new
+  note (default) or your notes. Saved on the phone only, not in the config.
+- Markdown folders are filed by your PC: the phone keeps any it finds in the
+  config (shown read-only) but only adds AFFiNE connections.
 
 ## Install
 
@@ -50,8 +56,9 @@ If the notification is hidden on the lock screen, check Settings > Notifications
 | Open the full capture box | Tap the Offnote notification |
 | Record or write from the lock screen | Tap **Voice** or **Ink** on the notification |
 | Add a note in the app | Type in the capture screen, tap **Save note** |
-| See what was delivered or is waiting | Tap **Outbox** |
-| Retry waiting notes now | Tap **Retry delivery** in the Outbox (shown only when a delivery has failed) |
+| See your notes | Tap the **Notes** icon on the capture screen (or set Settings → Appearance → Open app to → Notes) |
+| See what was delivered or is waiting | Settings → More → **Delivery log** |
+| Retry waiting notes now | Tap **Try again** in the Delivery log (shown only when a delivery has failed) |
 | Change connections and routing | Tap **Settings** |
 
 Blank notes are ignored. Destination timestamps and journal dates use the time
@@ -110,6 +117,33 @@ To allow plain HTTP to your own host for testing, create
 `app/src/main/res/xml/network_security_config.xml` and put your host in it). It
 applies to debug builds only. Keep it out of version control.
 
+## Sync with your account
+
+Settings → **Account & sync** signs this phone in to your Offnote web server.
+The easiest way is **Scan QR to sign in**: on the website or your PC, open
+Settings and choose **Sign in a phone**, then scan the code and confirm the
+server address. **Use a password instead** lets you type the server address,
+username and password; the password is used once and not kept, the phone keeps
+only a key. Old desktop QR codes (OFFNOTE1/OFFNOTE2) only import settings now;
+they no longer sign in.
+
+- Web, desktop and phone all use the same account. Your connections, tag rules
+  and voice-to-text settings are shared. A phone joining an account that has
+  settings takes them and keeps its previous settings in a private backup. If
+  the account has no settings yet, the phone asks before sharing its own
+  destinations and voice-to-text key (and asks again when you press Save).
+- Saving Settings while signed in updates the account. If they were changed on
+  another device first, this phone takes those instead and tells you.
+- Theme, Open app to, desktop shortcuts and the switch below stay on this
+  phone only.
+- Text notes, voice notes (with their written-down words) and drawings sync.
+  Drawings always upload their picture. **Sync audio recordings** (on by
+  default) uploads the audio too; when it is off the note shows "Audio on this
+  phone only". Turning it on uploads earlier recordings. If the server's
+  storage is full, Settings says so once and the files wait on the phone.
+- A voice note or drawing from another device downloads when you open it. If
+  its file is not on the server yet, the note says "Audio not uploaded yet".
+
 ## How delivery works
 
 1. Saving writes the note to the on-device database first.
@@ -134,9 +168,9 @@ applies to debug builds only. Keep it out of version control.
   from the Task Manager in system settings.
 - **Not shown on the lock screen**: see the install notes above, and make sure
   the "Quick capture" channel is not set to silent.
-- **A note shows "Failed" in the Outbox**: the text after "Failed:" says why (for
+- **A note shows "Not sent" in the Delivery log**: the line under it says why (for
   example, the sidecar is unreachable, or routing points to a connection that
-  is not defined). It retries automatically; tap **Retry delivery** to try now.
+  is not defined). It retries automatically; tap **Try again** to try now.
 - **"Invalid config" when saving Settings**: the YAML has a typo, or a
   connection is missing `name` or `type`. Fix it and save again.
 - **Sidecar works on Wi-Fi but not mobile data**: the address is only reachable

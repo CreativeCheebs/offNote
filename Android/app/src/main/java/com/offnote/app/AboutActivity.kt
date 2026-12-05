@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.offnote.shared.AboutScreen
 import com.offnote.shared.AboutText
-import com.offnote.shared.OffnoteTheme
 
 /** App name, version, license, privacy line and the owner's open decisions. */
 class AboutActivity : ComponentActivity() {
@@ -28,7 +27,7 @@ class AboutActivity : ComponentActivity() {
             decisionsFooter = getString(R.string.about_decisions_footer),
         )
         setContent {
-            OffnoteTheme { AboutScreen(text, onBack = { finish() }) }
+            OffnoteAppTheme { AboutScreen(text, onBack = { finish() }) }
         }
     }
 }

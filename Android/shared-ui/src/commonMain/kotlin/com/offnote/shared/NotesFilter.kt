@@ -3,8 +3,8 @@ package com.offnote.shared
 import com.offnote.shared.settings.SettingsLogic
 
 /*
- * Pure, render-time helpers for the Notes screen: search, filter chips, tag
- * chips, day grouping and delivery state. Nothing here touches storage; it
+ * Pure, render-time helpers for the Notes screen and the Delivery log:
+ * search, filter chips, tag chips, card time, day grouping and delivery state. Nothing here touches storage; it
  * only derives from [NoteListItem]. Kept public so the app's JVM unit tests
  * can reach it.
  */
@@ -12,7 +12,6 @@ import com.offnote.shared.settings.SettingsLogic
 /** Filter ids. A tag filter is `NotesFilter.tag("work")`. */
 object NotesFilter {
     const val ALL = "all"
-    const val UNSENT = "unsent"
     const val VOICE = "voice"
     const val INK = "ink"
     private const val TAG_PREFIX = "tag:"
@@ -27,7 +26,7 @@ object NotesFilter {
 
 data class FilterOption(val id: String, val label: String)
 
-/** Delivery state shown as a dot plus a word. */
+/** Delivery state, shown as a dot plus a word in the Delivery log. */
 enum class NoteState { Draft, Waiting, Sent, NotSent }
 
 fun noteState(item: NoteListItem): NoteState = when {
@@ -42,16 +41,14 @@ fun noteTags(item: NoteListItem): List<String> =
     if (item.kind == "text") SettingsLogic.extractTags(item.text) else emptyList()
 
 /**
- * Chips for the filter row: All, Not sent (n) when any failed, Voice and Ink
- * when present, then the most frequent tags, never more than
- * [NotesFilter.MAX_CHIPS] in total.
+ * Chips for the filter row: All, Voice and Drawings when present, then the
+ * most frequent tags, never more than [NotesFilter.MAX_CHIPS] in total.
+ * Delivery state is not a filter here; it lives in the Delivery log.
  */
 fun filterOptions(items: List<NoteListItem>): List<FilterOption> {
     val options = mutableListOf(FilterOption(NotesFilter.ALL, "All"))
-    val failedCount = items.count { it.failed }
-    if (failedCount > 0) options += FilterOption(NotesFilter.UNSENT, "Not sent ($failedCount)")
     if (items.any { it.kind == "voice" }) options += FilterOption(NotesFilter.VOICE, "Voice")
-    if (items.any { it.kind == "ink" }) options += FilterOption(NotesFilter.INK, "Ink")
+    if (items.any { it.kind == "ink" }) options += FilterOption(NotesFilter.INK, "Drawings")
     val room = minOf(NotesFilter.MAX_TAG_CHIPS, NotesFilter.MAX_CHIPS - options.size)
     if (room > 0) {
         val counts = LinkedHashMap<String, Int>()
@@ -72,7 +69,6 @@ fun filterNotes(items: List<NoteListItem>, query: String, filter: String): List<
     val q = query.trim()
     return items.filter { item ->
         val matchesFilter = when (filter) {
-            NotesFilter.UNSENT -> item.failed
             NotesFilter.VOICE -> item.kind == "voice"
             NotesFilter.INK -> item.kind == "ink"
             NotesFilter.ALL -> true
@@ -82,6 +78,17 @@ fun filterNotes(items: List<NoteListItem>, query: String, filter: String): List<
             item.text.contains(q, ignoreCase = true) ||
             item.transcription.contains(q, ignoreCase = true))
     }
+}
+
+/**
+ * The small muted time on a note card: the clock time for today's notes,
+ * otherwise the day ("Yesterday", "Mon 2 Jan"). Falls back to whichever
+ * label exists.
+ */
+fun cardTimeLabel(item: NoteListItem): String = when {
+    item.dayLabel.isEmpty() -> item.timeLabel
+    item.dayLabel == "Today" && item.timeLabel.isNotEmpty() -> item.timeLabel
+    else -> item.dayLabel
 }
 
 /** Consecutive notes sharing a day label; an empty label means no header. */

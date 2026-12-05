@@ -175,8 +175,15 @@ object OffnoteExtraColors {
     )
 }
 
+/**
+ * The dark flag OffnoteTheme was given. Everything that picks colours by
+ * hand reads this instead of the system setting, so an in-app Light/Dark
+ * choice applies everywhere.
+ */
+val LocalOffnoteDark = staticCompositionLocalOf { false }
+
 @Composable
-fun offnoteExtras(): OffnoteExtras = if (isSystemInDarkTheme()) OffnoteExtraColors.dark else OffnoteExtraColors.light
+fun offnoteExtras(): OffnoteExtras = if (LocalOffnoteDark.current) OffnoteExtraColors.dark else OffnoteExtraColors.light
 
 private val OffnoteTypography = Typography(
     displaySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = 0.sp),
@@ -204,14 +211,25 @@ private val OffnoteShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/**
+ * [darkTheme] is resolved by the host (system, or the user's Light/Dark
+ * choice). [colorScheme] replaces the Pine & Marigold colours when set, for
+ * example with the Android 12+ wallpaper colours; it must match [darkTheme].
+ */
 @Composable
-fun OffnoteTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) OffnoteDarkColors else OffnoteLightColors,
-        typography = OffnoteTypography,
-        shapes = OffnoteShapes,
-        content = content,
-    )
+fun OffnoteTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    colorScheme: ColorScheme? = null,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalOffnoteDark provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme ?: if (darkTheme) OffnoteDarkColors else OffnoteLightColors,
+            typography = OffnoteTypography,
+            shapes = OffnoteShapes,
+            content = content,
+        )
+    }
 }
 
 /** Spec motion: 220 ms, ease (.2, 0, 0, 1). */
@@ -247,12 +265,12 @@ private fun SavedPill(visible: Boolean, label: String, modifier: Modifier = Modi
 
 /** Light mode cards carry a 1 px outline; dark mode gets its lift from the card color. */
 @Composable
-private fun cardBorder(): BorderStroke? =
-    if (isSystemInDarkTheme()) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+internal fun cardBorder(): BorderStroke? =
+    if (LocalOffnoteDark.current) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
 /** `#tag` chip (derived from note text at render time). */
 @Composable
-private fun TagChip(tag: String) {
+internal fun TagChip(tag: String) {
     Surface(
         shape = MaterialTheme.shapes.extraSmall,
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -315,9 +333,14 @@ fun CaptureScreen(
     var savedLabel by remember { mutableStateOf("") }
     var savedVisible by remember { mutableStateOf(false) }
     var savedTick by remember { mutableStateOf(0) }
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(focusToken) {
         withFrameNanos { }
-        if (mode == "text") focusRequester.requestFocus()
+        if (mode == "text") {
+            focusRequester.requestFocus()
+            // A later bump (New note from the list) also brings the keyboard back.
+            if (focusToken > 0) keyboard?.show()
+        }
     }
     LaunchedEffect(savedTick) {
         if (savedTick > 0) {
@@ -608,391 +631,8 @@ data class NoteListItem(
     val timeLabel: String = "",
     /** One plain sentence about delivery, shown when the card is expanded. */
     val statusDetail: String = "",
+    /** Voice/ink from another device: the file's SHA-256 on the server ("" = own file). */
+    val attachmentSha: String = "",
+    /** Voice rows: one small line about where the audio is ("" = nothing to say). */
+    val audioNote: String = "",
 )
-
-/** Delivery state: an 8 dp dot plus one word, so color is never the only signal. */
-@Composable
-private fun StatusDot(label: String, state: NoteState) {
-    val colors = MaterialTheme.colorScheme
-    val dotModifier = Modifier.size(8.dp)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        when (state) {
-            NoteState.Draft -> Box(dotModifier.border(1.5.dp, colors.outline, CircleShape))
-            NoteState.Waiting -> Box(dotModifier.background(colors.outline, CircleShape))
-            NoteState.Sent -> Box(dotModifier.background(offnoteExtras().success, CircleShape))
-            NoteState.NotSent -> Box(dotModifier.background(colors.tertiary, CircleShape))
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (state == NoteState.NotSent) colors.tertiary else colors.onSurfaceVariant,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
-@Composable
-fun NotesScreen(
-    items: List<NoteListItem>,
-    onRetry: () -> Unit,
-    onBack: () -> Unit,
-    status: String = "",
-    hasFailed: Boolean = items.any { it.failed },
-    playingId: Long? = null,
-    onTogglePlay: (Long) -> Unit = {},
-) {
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(NotesFilter.ALL) }
-    var expanded by remember { mutableStateOf(emptySet<Long>()) }
-    var retrying by remember { mutableStateOf(false) }
-    LaunchedEffect(retrying) {
-        if (retrying) {
-            delay(1500)
-            retrying = false
-        }
-    }
-    val options = remember(items) { filterOptions(items) }
-    // A chip that disappeared (everything sent, tag gone) falls back to All.
-    val activeFilter = if (options.any { it.id == filter }) filter else NotesFilter.ALL
-    val visible = remember(items, query, activeFilter) { filterNotes(items, query, activeFilter) }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Notes") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onBack,
-                icon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                text = { Text("New note") },
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Pill search, live over text and transcription.
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 48.dp),
-            ) {
-                Row(
-                    Modifier.padding(start = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                        }),
-                        modifier = Modifier.weight(1f).semantics { contentDescription = "Search notes" },
-                        decorationBox = { inner ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) {
-                                    Text("Search notes", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                inner()
-                            }
-                        },
-                    )
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Filled.Clear, contentDescription = "Clear search")
-                        }
-                    } else {
-                        Spacer(Modifier.width(16.dp))
-                    }
-                }
-            }
-            if (options.size > 1) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(options, key = { it.id }) { option ->
-                        val selected = option.id == activeFilter
-                        FilterChip(
-                            selected = selected,
-                            onClick = { filter = option.id },
-                            label = { Text(option.label, style = MaterialTheme.typography.labelMedium) },
-                            leadingIcon = if (selected) {
-                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-                            } else null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
-                        )
-                    }
-                }
-            }
-            if (hasFailed) {
-                // One calm banner instead of red per card. Only the global retry exists.
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Some notes haven't been sent yet. They're safe on this phone.", style = MaterialTheme.typography.bodyMedium)
-                        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
-                        FilledTonalButton(
-                            onClick = {
-                                retrying = true
-                                onRetry()
-                            },
-                            enabled = !retrying,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary,
-                                disabledContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
-                                disabledContentColor = MaterialTheme.colorScheme.onTertiary,
-                            ),
-                            modifier = Modifier.align(Alignment.End),
-                        ) {
-                            if (retrying) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onTertiary,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Trying…", style = MaterialTheme.typography.labelLarge)
-                            } else {
-                                Text("Try again", style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
-            } else if (status.isNotBlank()) {
-                Text(
-                    status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-            if (visible.isEmpty()) {
-                if (items.isEmpty()) {
-                    EmptyState(
-                        heading = "Nothing here yet",
-                        sentence = "Notes you save show up here, newest first.",
-                        button = "Write a note",
-                        onClick = onBack,
-                    )
-                } else {
-                    EmptyState(
-                        heading = if (query.isNotBlank()) "No notes match “${query.trim()}”" else "Nothing matches this filter",
-                        sentence = "Try one word, or clear the filter.",
-                        button = "Clear",
-                        onClick = {
-                            query = ""
-                            filter = NotesFilter.ALL
-                        },
-                    )
-                }
-            } else {
-                val groups = remember(visible) { groupByDay(visible) }
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    // Bottom padding keeps the FAB off the last card.
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    groups.forEach { group ->
-                        if (group.label.isNotEmpty()) {
-                            stickyHeader(key = "day-${group.label}-${group.items.first().id}") {
-                                Text(
-                                    group.label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surface)
-                                        .padding(top = 12.dp, bottom = 4.dp)
-                                        .semantics { heading() },
-                                )
-                            }
-                        }
-                        items(group.items, key = { it.id }) { item ->
-                            NoteCard(
-                                item = item,
-                                expanded = item.id in expanded,
-                                onToggle = { expanded = if (item.id in expanded) expanded - item.id else expanded + item.id },
-                                playing = playingId == item.id,
-                                onTogglePlay = onTogglePlay,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyState(heading: String, sentence: String, button: String, onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(72.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Text(heading, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(
-            sentence,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        OutlinedButton(onClick = onClick, shape = CircleShape) { Text(button, style = MaterialTheme.typography.labelLarge) }
-    }
-}
-
-@Composable
-private fun NoteCard(
-    item: NoteListItem,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    playing: Boolean,
-    onTogglePlay: (Long) -> Unit,
-) {
-    val state = noteState(item)
-    val tags = noteTags(item)
-    var overflows by remember(item.id) { mutableStateOf(false) }
-    val time = item.timeLabel.ifEmpty { item.createdAt }
-    // TalkBack reads "<text>, <status>, <time>" for the whole card.
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = offnoteExtras().card,
-        border = cardBorder(),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        // The play/stop button sits outside the merged text node so TalkBack
-        // keeps it as its own focusable control.
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            if (item.kind == "voice") {
-                // 40 dp tonal play / stop button on the left of the body.
-                FilledTonalIconButton(
-                    onClick = { onTogglePlay(item.id) },
-                    modifier = Modifier.size(40.dp).semantics { role = Role.Button },
-                ) {
-                    if (playing) {
-                        // Simple stop square (Stop icon isn't in the core set).
-                        Box(
-                            Modifier
-                                .size(12.dp)
-                                .background(MaterialTheme.colorScheme.onSecondaryContainer)
-                                .semantics { contentDescription = "Stop playback" },
-                        )
-                    } else {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play")
-                    }
-                }
-            }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clickable(onClickLabel = "Show details", onClick = onToggle)
-                    .semantics(mergeDescendants = true) {
-                        stateDescription = if (expanded) "expanded" else "collapsed"
-                    },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column {
-                    Text(
-                        item.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = if (expanded) Int.MAX_VALUE else 8,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
-                    )
-                    if (item.transcription.isNotBlank()) {
-                        Text(
-                            item.transcription,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            if (overflows || (expanded && item.text.length > 200)) {
-                Text(
-                    if (expanded) "Show less" else "Show more",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            if (tags.isNotEmpty()) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) { tags.forEach { TagChip(it) } }
-            }
-            if (expanded && item.statusDetail.isNotBlank()) {
-                Text(
-                    item.statusDetail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    when (item.kind) {
-                        "ink" -> Icon(
-                            OffnoteIcons.Pen,
-                            contentDescription = "Ink note",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        "voice" -> Icon(
-                            OffnoteIcons.Mic,
-                            contentDescription = "Voice note",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                StatusDot(item.status, state)
-            }
-        }
-    }
-    }
-}

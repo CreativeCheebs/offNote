@@ -1,56 +1,64 @@
 ﻿package com.offnote.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
-import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import com.offnote.shared.OffnoteTheme
 import com.offnote.shared.NoteListItem
 import com.offnote.shared.NotesScreen
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.LocalDate
-import java.time.ZoneId
 
+/**
+ * The notes list: a grid of note cards with search and a New note button.
+ * Delivery status lives in Settings, Delivery log ([DeliveryLogActivity]).
+ */
 class OutboxActivity : ComponentActivity() {
+    companion object {
+        /** Set when the launcher opened the list directly ("Open app to: Notes"). */
+        const val EXTRA_AS_HOME = "as_home"
+    }
+
     private val rows = mutableStateListOf<NoteListItem>()
+    private val thumbnails = mutableStateMapOf<Long, ImageBitmap>()
     private var mediaPlayer: MediaPlayer? = null
+
+    private val notifPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) QuickCaptureNotification.refresh(applicationContext)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         secureWindow()
-        val failedCount = NoteDatabase.get(applicationContext).noteDao().failedCount()
+        // As the first screen, this is where the lock-screen notification
+        // permission is asked for (capture asks when it opens first).
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_AS_HOME, false)) {
+            requestNotificationPermissionIfNeeded()
+        }
         setContent {
-            val hasFailed by failedCount.collectAsState(initial = 0)
             var playingId by remember { mutableStateOf<Long?>(null) }
-            OffnoteTheme {
+            OffnoteAppTheme {
                 NotesScreen(
                     rows,
-                    hasFailed = hasFailed > 0,
-                    onRetry = {
-                        WorkManager.getInstance(applicationContext).enqueue(OneTimeWorkRequestBuilder<DeliveryWorker>().build())
-                        lifecycleScope.launch {
-                            // Delivery retry also retries failed transcriptions.
-                            withContext(Dispatchers.IO) {
-                                NoteDatabase.get(applicationContext).noteDao().resetFailedTranscriptions()
-                            }
-                            TranscribeWorker.enqueue(applicationContext)
-                            delay(1500)
-                            loadRows()
-                        }
+                    onNewNote = {
+                        startActivity(
+                            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_NEW_NOTE, true),
+                        )
                     },
-                    onBack = { finish() },
+                    onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                     playingId = playingId,
                     onTogglePlay = { id -> togglePlay(id) { playingId = it } },
+                    inkThumbnail = { thumbnails[it.id] },
                 )
             }
         }
@@ -66,11 +74,29 @@ class OutboxActivity : ComponentActivity() {
             return
         }
         val note = rows.find { it.id == id } ?: return
+        if (note.payload.isBlank() && note.attachmentSha.isNotBlank()) {
+            // From another device: fetch the audio once, then play it.
+            lifecycleScope.launch {
+                val file = NoteListRows.syncedAttachment(applicationContext, id, note.attachmentSha)
+                if (file == null) {
+                    Toast.makeText(this@OutboxActivity, "Audio not uploaded yet.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val i = rows.indexOfFirst { it.id == id }
+                    if (i >= 0) rows[i] = rows[i].copy(audioNote = "")
+                    play(id, file, onStateChange)
+                }
+            }
+            return
+        }
         val file = File(filesDir, note.payload) // voice rows carry the relative path in payload
         if (note.payload.isBlank() || !file.isFile) {
             Toast.makeText(this, "The recording file is missing.", Toast.LENGTH_SHORT).show()
             return
         }
+        play(id, file, onStateChange)
+    }
+
+    private fun play(id: Long, file: File, onStateChange: (Long?) -> Unit) {
         try {
             val player = MediaPlayer().apply {
                 setDataSource(file.absolutePath)
@@ -100,60 +126,27 @@ class OutboxActivity : ComponentActivity() {
         // Cheap re-enqueue: the worker no-ops when nothing is pending, so
         // past recordings start transcribing as soon as the list is opened.
         TranscribeWorker.enqueue(applicationContext)
-        lifecycleScope.launch { loadRows() }
-    }
-
-    /** First lines of a transcript for the notes list; never a wall of text. */
-    private fun excerpt(transcript: String): String {
-        val first = transcript.lineSequence().take(2).joinToString(" ").trim()
-        return if (first.length > 140) first.take(137) + "..." else first.ifBlank { "Voice note" }
-    }
-
-    private suspend fun loadRows() {
-        // EncryptedSharedPreferences decrypts on read: keep it off the main thread.
-        val dao = withContext(Dispatchers.IO) { NoteDatabase.get(applicationContext).noteDao() }
-        // A query argument, not a schema change: search covers more history.
-        val notes = withContext(Dispatchers.IO) { dao.recent(500) }
-        val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
-        val is24Hour = DateFormat.is24HourFormat(this)
-        val transcriptionReady =
-            withContext(Dispatchers.IO) { ConfigStore.load(applicationContext).transcription.enabled }
-        // Map off the main thread; only the list swap happens on main.
-        val mapped = withContext(Dispatchers.Default) {
-            notes.map { note ->
-                NoteListItem(
-                    id = note.id,
-                    createdAt = note.createdAt,
-                    text = when (note.kind) {
-                        // Attachment rows carry a file path in `data`; show a friendly label instead.
-                        // A transcribed voice note shows its words (first lines) instead.
-                        "voice" -> note.transcript?.takeIf { it.isNotBlank() }?.let { excerpt(it) } ?: "Voice note"
-                        "ink" -> "Ink note"
-                        else -> note.data
-                    },
-                    transcription = when {
-                        note.kind != "voice" -> ""
-                        note.transcribeState == "done" -> "Words written down"
-                        note.transcribeState == "failed" ->
-                            "Could not write down words" + (note.transcribeError?.let { ": $it" } ?: "")
-                        note.transcribeState == "pending" && transcriptionReady -> "Writing down words..."
-                        note.transcribeState == "pending" -> "Audio saved - words will be written down later"
-                        else -> "Audio saved"
-                    },
-                    status = NoteTimeLabels.statusWord(note.draft, note.error != null, note.processed),
-                    statusDetail = NoteTimeLabels.statusDetail(note.draft, note.error, note.processed, note.targets),
-                    delivered = note.processed,
-                    dayLabel = NoteTimeLabels.dayLabel(note.createdAt, today, zone),
-                    timeLabel = NoteTimeLabels.timeLabel(note.createdAt, zone, is24Hour),
-                    failed = note.error != null,
-                    draft = note.draft,
-                    kind = note.kind,
-                    payload = if (note.kind == "voice") note.data else "",
-                )
+        lifecycleScope.launch {
+            val loaded = NoteListRows.load(applicationContext)
+            rows.clear()
+            rows.addAll(loaded)
+            // Drawings get a small picture once decoded; until then an icon shows.
+            loaded.filter { it.kind == "ink" && it.id !in thumbnails }.forEach { item ->
+                val bitmap = if (item.payload.isBlank() && item.attachmentSha.isNotBlank()) {
+                    // From another device: fetched on demand into the cache.
+                    NoteListRows.syncedAttachment(applicationContext, item.id, item.attachmentSha)
+                        ?.let { NoteListRows.inkThumbnailFile(it) }
+                } else {
+                    NoteListRows.inkThumbnail(applicationContext, item.payload)
+                }
+                bitmap?.let { thumbnails[item.id] = it }
             }
         }
-        rows.clear()
-        rows.addAll(mapped)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

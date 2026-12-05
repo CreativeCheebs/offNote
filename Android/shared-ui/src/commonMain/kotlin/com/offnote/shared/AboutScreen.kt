@@ -110,7 +110,7 @@ private fun AboutSection(label: String, lines: List<String>) {
 fun ImportConfirmDialog(changes: List<String>, onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Use the scanned config?") },
+        title = { Text("Use the scanned settings?") },
         text = {
             Column(
                 Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -129,7 +129,7 @@ fun ImportConfirmDialog(changes: List<String>, onConfirm: () -> Unit, onCancel: 
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Use config") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Use settings") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
     )
 }

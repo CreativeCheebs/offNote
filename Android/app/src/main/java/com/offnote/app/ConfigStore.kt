@@ -76,6 +76,7 @@ data class AppConfig(
 object ConfigStore {
     private const val PREFS_NAME = "offnote_config"
     private const val KEY_CONFIG = "config_yaml"
+    private const val KEY_BACKUP_BEFORE_ACCOUNT = "config_yaml_before_account"
 
     private fun yaml(): Yaml {
         val options = DumperOptions().apply {
@@ -105,6 +106,16 @@ object ConfigStore {
         // Validate before persisting so a typo doesn't brick the delivery worker.
         checkWritable(sanitized)
         prefs(context).edit().putString(KEY_CONFIG, sanitized).apply()
+    }
+
+    /**
+     * Keeps the current config in `config_yaml_before_account` (same
+     * encrypted prefs) before the account's settings replace it, so the
+     * phone's own setup is never lost.
+     */
+    fun backupBeforeAccount(context: Context) {
+        val p = prefs(context)
+        p.edit().putString(KEY_BACKUP_BEFORE_ACCOUNT, p.getString(KEY_CONFIG, null) ?: defaultYaml()).commit()
     }
 
     /** Thrown when a config may be read but must not be written by this app. */

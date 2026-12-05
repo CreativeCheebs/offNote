@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.9.0
+
+- Notes list is now a Keep-style grid of note cards with "Search your notes", drawing thumbnails and a New note button.
+- Delivery status, failures and Try again moved to Settings → More → Delivery log.
+- New "Open app to" setting: New note (default) or Notes.
+- New theme setting: System, Light, Dark, or Wallpaper colours on Android 12+.
+- Markdown folders are no longer added on the phone; existing ones stay, read-only, handled by your PC.
+- Settings regrouped into collapsible sections with plain-language labels; QR sign-in moved to Account & sync.
+- Scan the small sign-in code from the website or your PC to sign this phone in; no Save step.
+- Old OFFNOTE2 QR codes now only import settings; sign in with the new code instead.
+- An empty account gets this phone's settings only after you choose Share.
+- Settings wording is plainer: Destinations, AFFiNE bridge address, Access key, Workspace name, Restore/Save settings file.
+- Connections, tag rules and voice-to-text settings now sync with your account across web, desktop and phone.
+- If settings changed on another device first, this phone takes those and says so.
+- Voice notes (with their words) and drawings now sync; drawings always upload their picture.
+- New "Sync audio recordings" switch (on by default); when off, the audio stays on this phone.
+- Voice notes and drawings from other devices download when you open them.
+- Notes database updated to version 6; existing notes, including waiting and failed ones, are kept.
+
 ## 1.8.0
 
 - Redesign: Pine & Marigold theme, composer card, searchable notes timeline by day, calmer delivery status and regrouped Settings.
