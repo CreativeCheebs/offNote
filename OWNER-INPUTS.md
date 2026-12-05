@@ -16,9 +16,9 @@ them by replying with the item letter. Nothing here is urgent.
 - **E. Settings conflict.** If two devices change settings at the same
   time, the one saved first wins. The other device switches to it and tells you.
 - **F. Tokens and keys** (AFFiNE, voice-to-text) are now stored on your
-  server, as you chose. The server uses plain HTTP on your home network.
-  Anyone who can watch that network could read them. Adding HTTPS would close
-  that gap.
+  server, as you chose. Since 2026-12-05 the server is also on HTTPS through
+  Tailscale (port 8443, tailnet only). Once every device uses the HTTPS
+  address, the plain-HTTP home-network port gets closed.
 
 - **G. Signing in a phone.** "Scan QR to sign in" is the main button. Signing in
   with a password is tucked under "Use a password instead". Before signing in,
