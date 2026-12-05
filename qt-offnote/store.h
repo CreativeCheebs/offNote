@@ -72,6 +72,8 @@ public:
     bool setSyncWatermark(const QString &value);
     QString syncOwner();
     bool setSyncOwner(const QString &value);
+    // Only for the same account at a new address (proved by the caller).
+    bool replaceSyncOwner(const QString &value);
     // Files one pulled server row: processed with no targets, so delivery
     // never re-posts it. OR IGNORE dedupes re-pulled pages by uuid.
     bool insertPulled(const QString &createdAt, const QString &data, const QString &tags, const QString &uuid, QString *error = nullptr);

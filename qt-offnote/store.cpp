@@ -352,6 +352,10 @@ bool Store::setSyncOwner(const QString &value) {
     return write("INSERT INTO sync_state (key, value) VALUES ('owner', ?1) ON CONFLICT(key) DO NOTHING", {value});
 }
 
+bool Store::replaceSyncOwner(const QString &value) {
+    return write("INSERT INTO sync_state (key, value) VALUES ('owner', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", {value});
+}
+
 int Store::totalCount() {
     sqlite3_stmt *stmt = nullptr;
     int count = 0;

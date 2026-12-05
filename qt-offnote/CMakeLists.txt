@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 # The single source of the desktop version: app, About page, app.rc and installer.nsi.
-project(OffnoteQt VERSION 0.3.0 LANGUAGES CXX RC)
+project(OffnoteQt VERSION 0.3.1 LANGUAGES CXX RC)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTORCC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets)

@@ -2,6 +2,10 @@
 
 Tags use the `qt-v` prefix. Older entries are in the repository root `CHANGELOG.md`.
 
+## 0.3.1
+
+- Fixed: signing in to the same account at a new address (such as HTTPS) no longer says the notes belong to another account.
+
 ## 0.3.0 - One account everywhere
 
 - Share connections, routing and voice-to-text settings through your Offnote account; a save that loses to another device's newer change adopts it and says so.

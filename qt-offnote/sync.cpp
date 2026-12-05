@@ -443,6 +443,38 @@ bool bindSyncAccount(const QString &serverUrl, const QString &token, const QStri
     Store store;
     if (!store.open(dbPath(), error)) return false;
     const QString owner = syncOwnerValue(serverUrl, username);
+    const QString previous = store.syncOwner();
+    if (!previous.isEmpty() && previous != owner) {
+        // Same account at a new address (e.g. moving to HTTPS)? The new token
+        // only works on the server that issued it, so if the old address
+        // accepts it for the same username, both addresses are one server.
+        const QJsonObject old = QJsonDocument::fromJson(previous.toUtf8()).object();
+        const QString oldServer = old.value("server").toString();
+        bool sameServer = false;
+        if (old.value("username").toString() == username && !oldServer.isEmpty()) {
+            QByteArray oldBody;
+            int oldStatus = 0;
+            QString ignored;
+            if (httpRequest("GET", oldServer + "/api/me", token, QByteArray(), &oldStatus, &oldBody, &ignored) &&
+                oldStatus == 200 &&
+                QJsonDocument::fromJson(oldBody).object().value("username").toString() == username) {
+                sameServer = true;
+            }
+        }
+        if (!sameServer) {
+            if (error) {
+                *error = old.value("username").toString() == username
+                    ? QStringLiteral("These notes are linked to the same account at %1, which can't be reached "
+                                     "to confirm it is the same server. Connect to it once, then try again.").arg(oldServer)
+                    : QStringLiteral("These notes are already linked to another sync account.");
+            }
+            return false;
+        }
+        if (!store.replaceSyncOwner(owner) || store.syncOwner() != owner) {
+            if (error) *error = QStringLiteral("Could not save the new server address.");
+            return false;
+        }
+    }
     if ((!store.syncOwner().isEmpty() && store.syncOwner() != owner) ||
         !store.setSyncOwner(owner) || store.syncOwner() != owner) {
         if (error) *error = QStringLiteral("These notes are already linked to another sync account.");
