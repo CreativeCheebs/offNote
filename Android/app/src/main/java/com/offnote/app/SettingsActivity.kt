@@ -85,6 +85,12 @@ class SettingsActivity : ComponentActivity() {
             exportTo(uri)
         }
 
+    private val exportNotes =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+            uri ?: return@registerForActivityResult
+            exportNotesTo(uri)
+        }
+
     private val scanQr =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != RESULT_OK) return@registerForActivityResult
@@ -176,6 +182,9 @@ class SettingsActivity : ComponentActivity() {
                         onThemeChange = { DevicePrefs.setTheme(this, it) },
                         onOpenAppToChange = { DevicePrefs.setOpenAppTo(this, it) },
                         onDeliveryLog = { startActivity(Intent(this, DeliveryLogActivity::class.java)) },
+                        onExportNotes = {
+                            exportNotes.launch("offnote-export-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".sqlite")
+                        },
                         deliveryLogHint = when (failed) {
                             0 -> ""
                             1 -> "1 note not sent yet."
@@ -528,6 +537,20 @@ class SettingsActivity : ComponentActivity() {
             } catch (e: Exception) {
                 Toast.makeText(this@SettingsActivity, "The settings could not be saved to file.", Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    private fun exportNotesTo(uri: Uri) {
+        Toast.makeText(this, "Exporting notes…", Toast.LENGTH_SHORT).show()
+        val app = applicationContext
+        lifecycleScope.launch {
+            val message = try {
+                withContext(Dispatchers.IO) { NoteExporter.export(app, uri) }
+            } catch (e: Exception) {
+                // No note text or paths in the message.
+                "The notes could not be exported."
+            }
+            Toast.makeText(app, message, Toast.LENGTH_LONG).show()
         }
     }
 

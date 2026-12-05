@@ -213,7 +213,7 @@ func TestSettingsVoiceToTextKeepsOtherSections(t *testing.T) {
 // first account has ID 1, so per-account limits would otherwise carry
 // over between tests.
 func resetGates() {
-	for _, g := range []*loginGate{gate, syncGate, pairingIssueGate, pairingIssueUserGate, accountGate, attachmentPutGate, attachmentPutUserGate, attachmentGetGate} {
+	for _, g := range []*loginGate{gate, syncGate, pairingIssueGate, pairingIssueUserGate, accountGate, attachmentPutGate, attachmentPutUserGate, attachmentGetGate, exportGate} {
 		g.mu.Lock()
 		g.hits = map[string][]time.Time{}
 		g.mu.Unlock()

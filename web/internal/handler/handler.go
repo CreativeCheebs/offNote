@@ -172,6 +172,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /searches/{id}/delete", s.requireAuth(s.deleteSearch))
 	m.HandleFunc("POST /prefs", s.requireAuth(s.prefsView))
 	m.HandleFunc("GET /export", s.requireAuth(s.exportNotes))
+	m.HandleFunc("GET /export.sqlite", s.requireAuth(s.exportSQLite))
 	m.HandleFunc("GET /map", s.requireAuth(s.mapPage))
 	m.HandleFunc("GET /about", s.requireAuth(s.aboutPage))
 	m.HandleFunc("GET /settings", s.requireAuth(s.settingsPage))
@@ -584,7 +585,7 @@ func (s *Server) filterFrom(r *http.Request, singleTag string) notes.Filter {
 // Version is shown on the About page and /api/version. Semantic versioning:
 // new features bump MINOR, fixes PATCH, breaking format changes MAJOR.
 // Change notes live in web/CHANGELOG.md.
-const Version = "1.4.1"
+const Version = "1.4.2"
 
 // loginGate is a per-IP fixed window for login and other sensitive actions.
 // bcrypt is deliberately slow, so unbounded guessing is also a CPU-DoS.

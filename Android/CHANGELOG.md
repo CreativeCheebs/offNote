@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.2
+
+- Settings → More → Export notes saves all notes, recordings and drawings as one SQLite file.
+
 ## 1.9.1
 
 - Fixed: the Notes list and Delivery log showed nothing after 1.9.0, though every note was still saved on the phone.

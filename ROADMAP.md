@@ -135,6 +135,8 @@ migration test.
 
 ## Later / maybe (Phase 3)
 
+Memos-compatible API on the web server so MoeMemos and other Memos apps can open Offnote notes (owner asked 2026-12-05; recommended over switching apps).
+
 Weekly glance (7 notes or fewer, opt-in pull); a Qt light theme that follows
 the OS; Atkinson Hyperlegible; Qt clipboard capture; Qt voice;
 screenshot-to-note; remembered window size; an optional daily "here's one from

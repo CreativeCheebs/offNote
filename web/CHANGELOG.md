@@ -1,5 +1,9 @@
 # Offnote web changelog
 
+## 1.4.2
+
+- Settings: Export notes downloads one SQLite file with your notes and voice recordings (no passwords, sessions or saved keys).
+
 ## 1.4.1
 
 - Settings: a Test button next to Voice to text checks the address, model and key with a one-second silent clip.

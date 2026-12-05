@@ -108,6 +108,8 @@ fun SettingsScreen(
     onOpenAppToChange: (String) -> Unit = {},
     /** Null hides the Delivery log button. */
     onDeliveryLog: (() -> Unit)? = null,
+    /** Null hides the Export notes button. The host opens the save-file picker. */
+    onExportNotes: (() -> Unit)? = null,
     /** Short line under Delivery log, e.g. "2 notes not sent yet"; "" for the default. */
     deliveryLogHint: String = "",
     /**
@@ -648,6 +650,14 @@ fun SettingsScreen(
                                 shape = CircleShape,
                             ) { Text("Delivery log") }
                             HelperText("See where each note was sent, and try again if one was not.")
+                        }
+                        if (onExportNotes != null) {
+                            OutlinedButton(
+                                onClick = onExportNotes,
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                shape = CircleShape,
+                            ) { Text("Export notes") }
+                            HelperText("Save all notes, recordings and drawings as one database file.")
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(
