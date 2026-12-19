@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 520" fill="none">
+  <title>A field note with a sketch of a mountain lake</title>
+  <defs>
+    <pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.25" fill="#7763cb" opacity=".32"/></pattern>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(37)"><path d="M1 0V5" stroke="#584ab1" stroke-width="1"/></pattern>
+    <filter id="float" x="-35%" y="-35%" width="180%" height="200%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="15" stdDeviation="16" flood-color="#2e225f" flood-opacity=".14"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#2e225f" flood-opacity=".08"/>
+    </filter>
+    <g id="pine" fill="#43388c" stroke="#43388c" stroke-linejoin="round">
+      <path d="M0 -64L-8 -43L-4 -45L-13 -31L-6 -33L-17 -17L-10 -20L-21 -5L-3 -8L-2 1H2L2 -8L19 -5L9 -19L15 -17L5 -34L12 -31L3 -45L7 -43Z"/>
+      <path d="M0 -54L-1 -11M1 -36L5 -30M-1 -26L-8 -19M1 -20L7 -15" stroke="#b2a6ff" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <path fill="#ede9fc" d="M60 322C9 184 146 23 319 25S615 129 584 276 407 516 230 483C155 469 83 413 60 322Z"/>
+  <path fill="url(#dots)" d="M38 272C-10 179 88 30 327 45L376 288H579L571 401Q446 498 339 496Z"/>
+  <g filter="url(#float)">
+    <rect x="128" y="87" width="365" height="344" rx="23" fill="#ffcf62" transform="rotate(-11 309 259)"/>
+    <rect x="133" y="92" width="378" height="335" rx="22" fill="#7666e2" transform="rotate(10 322 259)"/>
+  </g>
+  <g transform="rotate(-3 315 260)">
+    <rect x="108" y="83" width="395" height="348" rx="22" fill="#fff" filter="url(#float)"/>
+    <path d="M130 143H480" stroke="#e8e6ec"/>
+    <g fill="#272633" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+      <g transform="translate(133 103)">
+        <rect x="7" width="15" height="18" rx="4" fill="#ffcb58" transform="rotate(13 14 9)"/>
+        <rect x="1" y="2" width="15" height="19" rx="4" fill="#5848c8" transform="rotate(-10 8 11)"/>
+        <path d="M5 9l7 -1M6 12l5 -.8M6 15l7 -1" stroke="white" stroke-linecap="round"/>
+      </g>
+      <text x="162" y="120" font-size="17" font-weight="700">Offnote</text>
+      <text x="476" y="120" font-size="14" text-anchor="end" fill="#656276">Today, 10:24 AM</text>
+      <text x="134" y="183" font-size="24" font-weight="600" letter-spacing="-.6">Sunday hike at sunrise</text>
+      <text x="134" y="214" font-size="19">Bring the film camera. <tspan fill="#5643c7" font-weight="600">#weekend</tspan></text>
+    </g>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="356" cy="284" r="32" fill="#ffce60"/>
+      <path d="M312 257l-6 -5m25 -9l-4 -9m26 6v-10m25 14l3 -8m13 23l9 -6m-1 24l10 -2" stroke="#f8b628" stroke-width="3.5"/>
+      <path d="M148 341L219 281L247 303L293 254L342 307L386 276L470 348Z" fill="#ded8ff"/>
+      <path d="M142 343L218 280L237 294L249 304L275 275L282 271L293 253L322 284L329 287L342 306L370 286L387 275L410 299L420 302L470 349" stroke="#453995" stroke-width="2.6"/>
+      <path d="M216 286L202 318L214 308L209 326L231 309L236 298ZM293 259L276 299L286 293L273 322L323 294ZM388 280L372 312L381 308L374 326L407 305Z" fill="url(#hatch)"/>
+      <path d="M268 283l10 -2 3 5 11 -12 9 9 3 -4 12 8M217 285l-3 9 -7 6m48 12l-12 -7 -25 22m103 -3l21 -18m45 -28l-5 14 -6 5" stroke="#5749aa" stroke-width="1.9"/>
+      <path d="M157 351Q213 304 259 322T340 325Q397 299 461 350" fill="#9e91ef" stroke="#5b4cb4" stroke-width="2.5"/>
+      <path d="M195 344Q237 323 281 338T386 330L447 354L188 355Z" fill="#7463cd"/>
+      <path d="M146 349Q308 344 470 351L442 383L320 401L205 391Z" fill="#eae7fd"/>
+      <path d="M188 349H430M288 355h60m-19 6h43m-71 8h45m27 1h27m-133 7h44m12 7h29m-56 9h28m-71 -31h29m-45 7h21m131 13h11" stroke="#7768c9" stroke-width="2.2"/>
+      <path d="M141 361q53 -28 137 -2q-80 11 -137 2m244 -4q64 -24 88 -6q-39 12 -88 6" fill="#44378b"/>
+      <use href="#pine" transform="translate(167 355) scale(.91)"/><use href="#pine" transform="translate(197 353) scale(1.29)"/><use href="#pine" transform="translate(225 355) scale(.7)"/><use href="#pine" transform="translate(244 357) scale(.42)"/>
+      <use href="#pine" transform="translate(413 352) scale(.52)"/><use href="#pine" transform="translate(435 352) scale(.97)"/><use href="#pine" transform="translate(458 353) scale(.67)"/>
+      <path d="M219 254q6 -2 10 4q3 -7 10 -8m-48 16q5 -2 9 2q3 -6 8 -6m44 -22q4 -1 7 3q2 -5 8 -6" stroke="#423786" stroke-width="2.4"/>
+    </g>
+  </g>
+  <g stroke-linecap="round">
+    <path d="M62 198Q-7 238 31 282C61 312 85 259 50 269Q13 278 50 350" stroke="#7562d2" stroke-width="2.8" stroke-dasharray="6 9"/>
+    <path d="M66 100l-25 -14m44 -7l-9 -29m32 24l9 -21" stroke="#604fc9" stroke-width="6"/>
+    <path d="M535 95l9 -26 7 25 25 10 -25 6 -8 26 -8 -25 -25 -9Z" fill="#ffcd52" stroke="#3d3377" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M570 60l12 -14m-8 34l18 -3M72 416h27m-13 -14v29" stroke="#5845c5" stroke-width="5"/>
+  </g>
+  <g transform="translate(564 228) rotate(33)" filter="url(#float)" stroke="#372c71" stroke-width="3.5" stroke-linejoin="round">
+    <path d="M0 0Q0 -12 12 -12H24Q36 -12 36 0V22H0Z" fill="#ffc955"/>
+    <path d="M0 22H36V201L18 254L0 201Z" fill="#ffebb7"/>
+    <path d="M0 16H36V205L25 198L14 205L0 199Z" fill="#7060d7"/>
+    <path d="M24 17H35V203L24 198Z" stroke="none" fill="#47379b"/>
+    <path d="M10 42V189" stroke="#b8adff" stroke-linecap="round" stroke-width="5"/>
+    <path d="M0 14H36V31H0Z" fill="#ede9ff"/>
+    <path d="M12 236L24 236L18 254Z" fill="#372c71"/>
+  </g>
+</svg>

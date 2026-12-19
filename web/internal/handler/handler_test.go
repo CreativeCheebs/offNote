@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"offnote-web/internal/notes"
 	"time"
 )
 
@@ -78,5 +80,35 @@ func TestIndexKeepsDraftOnError(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("page missing %q", want)
 		}
+	}
+}
+
+func TestTimelinePinAndFilterLinks(t *testing.T) {
+	s, u, session := pairingTestServer(t)
+	db, err := notes.Open(s.DataDir, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id, err := notes.Ingest(db, "Before <trip> #weekend, #walk", "West Lake", nil, nil, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := notes.Pin(db, id); err != nil {
+		t.Fatal(err)
+	}
+	page := func(route string) string {
+		return doReq(s, "GET", route, "", sameOriginCookie(session)).Body.String()
+	}
+	all := page("/")
+	if strings.Count(all, "Before &lt;trip&gt;") != 1 || !strings.Contains(all, `href="/?tag=weekend">#weekend</a>,`) {
+		t.Fatal("expected one escaped pinned card with an inline tag")
+	}
+	if strings.Contains(page("/?tag=elsewhere"), "Before &lt;trip&gt;") {
+		t.Fatal("unrelated pin leaked into tag results")
+	}
+	filtered := page("/archive?tag=walk&near=West+Lake&q=trip")
+	if !strings.Contains(filtered, `href="/archive?near=West&#43;Lake&amp;tag=walk"`) && !strings.Contains(filtered, `href="/archive?near=West+Lake&amp;tag=walk"`) {
+		t.Fatal("clearing the search must keep the archive, place and tag")
 	}
 }

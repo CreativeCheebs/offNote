@@ -1,0 +1,168 @@
+.auth-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 40px 24px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.auth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  width: min(100%, 910px);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+}
+
+.auth-panel {
+  padding: clamp(32px, 5.7vw, 60px);
+}
+
+.auth-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  text-decoration: none;
+}
+
+.auth-intro {
+  margin: 32px 0 25px;
+}
+
+.auth-intro h1 {
+  margin: 0;
+  font-size: clamp(30px, 4.7vw, 42px);
+  font-weight: 740;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.auth-intro p,
+.auth-alternate,
+.auth-field-hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.auth-intro p { margin: 12px 0 0; }
+
+.auth-form {
+  display: grid;
+  gap: 7px;
+}
+
+.auth-form label {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.auth-form input + label { margin-top: 10px; }
+
+.auth-form input,
+.auth-form button {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 10px;
+  font: inherit;
+}
+
+.auth-form input {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-color: color-mix(in srgb, var(--muted) 42%, var(--line));
+  background: var(--bg);
+  color: var(--text);
+}
+
+.auth-form input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.auth-form button {
+  margin-top: 10px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  background: #5848c8;
+  color: white;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.auth-form button:hover { background: #4c3db0; }
+.auth-form button:active { background: #433598; }
+.auth-form button:disabled { opacity: 0.6; cursor: default; }
+
+.auth-shell :is(a, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.auth-field-hint { margin: 0; }
+
+.auth-error {
+  margin: 0 0 20px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  color: var(--danger);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.auth-alternate {
+  margin: 22px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.auth-alternate a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.auth-art {
+  display: grid;
+  place-items: center;
+  margin: 10px;
+  padding: 12px;
+  border-radius: 15px;
+  background: var(--soft);
+}
+
+.auth-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 440px;
+}
+
+@media (max-width: 700px) {
+  .auth-shell {
+    align-items: start;
+    padding-block: clamp(16px, 8vh, 56px);
+  }
+
+  .auth-layout {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 430px);
+  }
+
+  .auth-panel { padding: 26px 24px 20px; }
+  .auth-art { display: none; }
+}

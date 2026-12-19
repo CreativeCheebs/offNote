@@ -1,38 +1,60 @@
 {{template "head" .}}
 {{template "header" .}}
-<main class="wrap narrow" id="main">
-  <h1>About Offnote web</h1>
-  <p class="lede">Quick-capture notes, kept on your own server. Version {{.Version}}</p>
-  <h2>What it is</h2>
-  <p class="lede">One place for thoughts that come in from your devices: read, filter, search, pin what matters, archive what is done. No streaks, no badges, no overdue counters. You can write notes here or in the apps, and they sync.</p>
-  <h2>What's new in 1.4</h2>
-  <ul class="lede">
-    <li>Web, desktop and phone now share one account and the same settings.</li>
-    <li>Sign in a phone by scanning a short code from Settings.</li>
-    <li>Settings shows your destinations and lets you set up voice to text.</li>
-    <li>Voice notes and drawings show up here, and you can play recordings.</li>
-    <li>Stronger protection for your keys, storage and sign-in.</li>
-  </ul>
-  <h2>Your data</h2>
-  <p class="lede">Your notes are stored on your own server. Download a full copy any time from Settings &gt; Your data.</p>
-  <h2>Decisions we're still making</h2>
-  <p class="lede">Until these are decided, things keep working as they do today.</p>
-  <ol class="lede">
-    <li>Keep the name Offnote? Another app already uses it.</li>
-    <li>Should notes written on the web also be sent to AFFiNE? Today they are not.</li>
-    <li>Should the server turn a voice note into text when the phone could not?</li>
-    <li>Editing, deleting and pinning notes on every device is planned for later. Is that the right order?</li>
-    <li>Should drawings follow the phone's "Sync audio recordings" switch too? Today they always upload.</li>
-    <li>When a second PC gets notes, should every PC also save its own Markdown copies?</li>
-    <li>Which voice-to-text and smarter-search services are fine to use, and who runs or pays for them?</li>
-    <li>Should reminders show on every device, or only on the one that made them?</li>
-    <li>Should pins, the archive and saved searches stay on the web only, or show on every device?</li>
-    <li>Keep every note forever, or offer to archive old ones automatically?</li>
-    <li>Should the full download also include voice recordings and drawings?</li>
-    <li>Should new people be able to create an account here, or only by invitation?</li>
-    <li>Should this server require a secure (https) connection, even at home?</li>
-    <li>How should backups work: manual copies, a folder on the server, or the download button?</li>
-  </ol>
+<main class="wrap secondary-page about-page" id="main">
+  <header class="secondary-heading">
+    <h1>About Offnote web</h1>
+    <p class="lede">Quick-capture notes, kept on your own server.</p>
+    <p class="version-label">Version {{.Version}}</p>
+  </header>
+  <div class="secondary-stack">
+    <section class="secondary-card" aria-labelledby="about-use">
+      <h2 id="about-use">Using Offnote</h2>
+      <p class="lede">Write notes on the web, desktop, or phone. Use the web timeline to find notes, play recordings, pin what matters, and archive notes you’re done with.</p>
+      <a class="btn ghost" href="/">Open notes</a>
+    </section>
+    <section class="secondary-card" aria-labelledby="about-data">
+      <h2 id="about-data">Your data</h2>
+      <p class="lede">Your notes are stored on your own server. Download a full copy any time from Settings &gt; Your data.</p>
+      <a class="btn ghost" href="/settings#data">Open data settings</a>
+    </section>
+    <section class="secondary-card" aria-labelledby="shortcuts">
+      <h2 id="shortcuts">Keyboard shortcuts</h2>
+      <p>Press <kbd>C</kbd> to write a note or <kbd>/</kbd> to search. While writing, press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to save, or <kbd>Esc</kbd> to leave the editor. On a Mac, use <kbd>⌘</kbd> + <kbd>Enter</kbd>.</p>
+    </section>
+    <details class="secondary-card secondary-disclosure">
+      <summary>What's new in 1.6</summary>
+      <p>Switch between a list and a grid above your notes. Select a #tag in any note to find related notes, or use the section links in Settings to jump to a device or preference.</p>
+    </details>
+    <details class="secondary-card secondary-disclosure">
+      <summary>What's new in 1.4</summary>
+      <ul class="lede">
+        <li>Web, desktop and phone now share one account and the same settings.</li>
+        <li>Sign in a phone by scanning a short code from Settings.</li>
+        <li>Settings shows your destinations and lets you set up voice to text.</li>
+        <li>Voice notes and drawings show up here, and you can play recordings.</li>
+        <li>Stronger protection for your keys, storage and sign-in.</li>
+      </ul>
+    </details>
+    <details class="secondary-card secondary-disclosure">
+      <summary>Decisions we're still making</summary>
+      <ol class="lede">
+        <li>Keep the name Offnote? Another app already uses it.</li>
+        <li>Should notes written on the web also be sent to AFFiNE? Today they are not.</li>
+        <li>Should the server turn a voice note into text when the phone could not?</li>
+        <li>Editing, deleting and pinning notes on every device is planned for later. Is that the right order?</li>
+        <li>Should drawings follow the phone's "Sync audio recordings" switch too? Today they always upload.</li>
+        <li>When a second PC gets notes, should every PC also save its own Markdown copies?</li>
+        <li>Which voice-to-text and smarter-search services are fine to use, and who runs or pays for them?</li>
+        <li>Should reminders show on every device, or only on the one that made them?</li>
+        <li>Should pins, the archive and saved searches stay on the web only, or show on every device?</li>
+        <li>Keep every note forever, or offer to archive old ones automatically?</li>
+        <li>Should the full download also include voice recordings and drawings?</li>
+        <li>Should new people be able to create an account here, or only by invitation?</li>
+        <li>Should this server require a secure (https) connection, even at home?</li>
+        <li>How should backups work: manual copies, a folder on the server, or the download button?</li>
+      </ol>
+    </details>
+  </div>
 </main>
 {{template "bottomnav" ""}}
 {{template "foot" .}}

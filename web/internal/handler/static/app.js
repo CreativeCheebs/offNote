@@ -10,14 +10,6 @@
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
   }
 
-  // Keep the save-this-filter query in sync with the address bar.
-  document.addEventListener("submit", function (e) {
-    if (e.target && e.target.id === "savesearch") {
-      var hidden = e.target.querySelector("[data-querykeep]");
-      if (hidden) hidden.value = window.location.search.replace(/^\?/, "");
-    }
-  });
-
   // Toasts: shared bottom-centre region (a polite live region in base.html).
   function showToast(text, ms) {
     var region = document.getElementById("toast-region");
@@ -66,10 +58,10 @@
       form.classList.toggle("has-text", !blank);
       if (save) save.disabled = blank;
       if (!preview || !chips) return;
-      var seen = {}, tags = [], re = /(^|\s)#(\w[\w-]*)/g, m;
+      var seen = new Set(), tags = [], re = /(^|\s)#([\w\/-]+)/g, m;
       while ((m = re.exec(text)) !== null) {
-        var k = m[2].toLowerCase();
-        if (!seen[k]) { seen[k] = true; tags.push(m[2]); }
+        var k = m[2];
+        if (!seen.has(k)) { seen.add(k); tags.push(k); }
       }
       chips.textContent = "";
       tags.forEach(function (t) {
@@ -297,8 +289,7 @@
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-copy]");
     if (!btn) return;
-    var id = btn.getAttribute("data-copy");
-    var article = document.getElementById("note-" + id);
+    var article = btn.closest("article");
     var body = article && article.querySelector(".notebody");
     var text = body ? body.innerText : "";
     function done() { showToast("Copied", 1500); }
@@ -307,9 +298,12 @@
       ta.value = text;
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand("copy"); } catch (err) { /* leave silently */ }
-      document.body.removeChild(ta);
-      done();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { /* show feedback below */ }
+      ta.remove();
+      btn.focus();
+      if (ok) done();
+      else showToast("Select the note text to copy it manually.", 3500);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(done, fallback);
@@ -321,6 +315,7 @@
   document.body && document.body.addEventListener("htmx:afterSwap", initTimes);
 
   function init() {
+    document.querySelectorAll("[data-copy]").forEach(function (el) { el.hidden = false; });
     initToasts();
     initComposer();
     initSidepanel();

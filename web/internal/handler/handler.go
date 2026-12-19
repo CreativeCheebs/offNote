@@ -84,57 +84,29 @@ func New(authDB *sql.DB, dataDir string) (*Server, error) {
 			}
 			return r
 		},
-		// queryKeep renders the current filter back into a query string
-		// (without offset) so paging links keep what is selected.
-		"queryKeep": func(f notes.Filter) string {
-			q := make([]string, 0, 8)
-			for _, t := range f.Tags {
-				q = append(q, "tag="+template.URLQueryEscaper(t))
-			}
-			if f.Date != "" {
-				q = append(q, "date="+template.URLQueryEscaper(f.Date))
-			}
-			if f.Query != "" {
-				q = append(q, "q="+template.URLQueryEscaper(f.Query))
-			}
-			if f.Near != "" {
-				q = append(q, "near="+template.URLQueryEscaper(f.Near))
-			}
-			if f.Mode == "semantic" {
-				q = append(q, "mode=semantic")
-			}
-			if f.Untagged {
-				q = append(q, "untagged=1")
-			}
-			return strings.Join(q, "&")
-		},
-		// queryDrop renders the current filter minus one constraint, for
-		// the removable chips in the active-filter bar.
+		"version":   func() string { return Version },
+		"parts":     notes.BodyParts,
+		"queryKeep": func(f notes.Filter) string { return filterValues(f).Encode() },
 		"queryDrop": func(f notes.Filter, key, value string) string {
-			q := make([]string, 0, 8)
-			for _, t := range f.Tags {
-				if key == "tag" && t == value {
-					continue
+			v := filterValues(f)
+			v.Del(key)
+			if key == "tag" {
+				for _, tag := range f.Tags {
+					if tag != value {
+						v.Add("tag", tag)
+					}
 				}
-				q = append(q, "tag="+template.URLQueryEscaper(t))
 			}
-			if f.Date != "" && key != "date" {
-				q = append(q, "date="+template.URLQueryEscaper(f.Date))
-			}
-			if f.Query != "" && key != "q" {
-				q = append(q, "q="+template.URLQueryEscaper(f.Query))
-			}
-			if f.Near != "" && key != "near" {
-				q = append(q, "near="+template.URLQueryEscaper(f.Near))
-			}
-			if f.Mode == "semantic" {
-				q = append(q, "mode=semantic")
-			}
-			if f.Untagged && key != "untagged" {
-				q = append(q, "untagged=1")
-			}
-			return strings.Join(q, "&")
+			return viewPath(f) + "?" + v.Encode()
 		},
+		"viewPath": viewPath,
+		"filterLink": func(f notes.Filter, key string, value any) string {
+			v := filterValues(f)
+			v.Set(key, fmt.Sprint(value))
+			return viewPath(f) + "?" + v.Encode()
+		},
+		"savedLink": func(query string) string { return "/?" + query },
+		"previous":  func(f notes.Filter) int { return max(0, f.Offset-f.Limit) },
 	}).ParseFS(templatesFS, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -228,6 +200,8 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case strings.HasSuffix(path, ".svg"):
+		w.Header().Set("Content-Type", "image/svg+xml")
 	case strings.HasSuffix(path, ".css"):
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	case strings.HasSuffix(path, ".js"):
@@ -467,6 +441,7 @@ type pageData struct {
 	Filter        notes.Filter
 	Notes         []notes.Note
 	Total         int
+	PageCount     int
 	HasMore       bool
 	Single        string
 	Error         string
@@ -542,8 +517,19 @@ func buildCalendar(udb *sql.DB, f notes.Filter, calParam string) *Calendar {
 	return cal
 }
 
-// dayURL keeps the tag/text/place filter and swaps just the date.
-func dayURL(f notes.Filter, date string) string {
+// Build complete local URLs. Inserting an encoded query after a literal
+// '?' in html/template would escape its separators a second time.
+func viewPath(f notes.Filter) string {
+	if f.ArchivedOnly {
+		return "/archive"
+	}
+	if f.Untagged {
+		return "/inbox"
+	}
+	return "/"
+}
+
+func filterValues(f notes.Filter) url.Values {
 	v := url.Values{}
 	for _, t := range f.Tags {
 		v.Add("tag", t)
@@ -554,8 +540,21 @@ func dayURL(f notes.Filter, date string) string {
 	if f.Near != "" {
 		v.Set("near", f.Near)
 	}
-	v.Set("date", date)
-	return "/?" + v.Encode()
+	if f.Date != "" {
+		v.Set("date", f.Date)
+	}
+	if f.Mode == "semantic" {
+		v.Set("mode", f.Mode)
+	}
+	if f.Untagged {
+		v.Set("untagged", "1")
+	}
+	return v
+}
+
+func dayURL(f notes.Filter, date string) string {
+	f.Date = date
+	return viewPath(f) + "?" + filterValues(f).Encode()
 }
 
 func (s *Server) filterFrom(r *http.Request, singleTag string) notes.Filter {
@@ -585,7 +584,7 @@ func (s *Server) filterFrom(r *http.Request, singleTag string) notes.Filter {
 // Version is shown on the About page and /api/version. Semantic versioning:
 // new features bump MINOR, fixes PATCH, breaking format changes MAJOR.
 // Change notes live in web/CHANGELOG.md.
-const Version = "1.5.0"
+const Version = "1.6.0"
 
 // loginGate is a per-IP fixed window for login and other sensitive actions.
 // bcrypt is deliberately slow, so unbounded guessing is also a CPU-DoS.
@@ -910,9 +909,9 @@ func (s *Server) unarchiveNote(w http.ResponseWriter, r *http.Request, _ auth.Us
 	http.Redirect(w, r, backToWithout(r, "saved", "archived"), http.StatusSeeOther)
 }
 
-func (s *Server) aboutPage(w http.ResponseWriter, r *http.Request, u auth.User, _ *sql.DB) {
+func (s *Server) aboutPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
 	s.render(w, "about.html", map[string]interface{}{
-		"Title": "About", "User": u, "Version": Version,
+		"Title": "About", "Theme": notes.GetSetting(udb, "theme", "system"), "User": u, "Version": Version,
 	})
 }
 
@@ -992,7 +991,11 @@ func (s *Server) listData(r *http.Request, u auth.User, udb *sql.DB, f notes.Fil
 		f.Limit = intQuery(notes.GetSetting(udb, "page_size", "20"), 20)
 	}
 	tags, _ := notes.TagCounts(udb)
-	pinned, _ := notes.PinnedSection(udb, 8)
+	var pinned []notes.Note
+	if view == "" && len(f.Tags) == 0 && !f.Untagged && f.Date == "" && f.Query == "" && f.Near == "" && f.Offset == 0 {
+		pinned, _ = notes.PinnedSection(udb, 8)
+		s.markListed(u.ID, pinned)
+	}
 	searches, _ := notes.SavedSearches(udb)
 	columns := intQuery(notes.GetSetting(udb, "view_columns", "1"), 1)
 	if columns < 1 || columns > 3 {
@@ -1015,12 +1018,28 @@ func (s *Server) listData(r *http.Request, u auth.User, udb *sql.DB, f notes.Fil
 	if f.Surprise {
 		sf := f
 		if items, _, err := notes.List(udb, sf); err == nil && len(items) > 0 {
+			s.markListed(u.ID, items)
 			data.Surprise = &items[0]
 		}
 		f.Surprise = false
 	}
 	items, total, err := s.searchNotes(udb, &f, &data)
 	s.markListed(u.ID, items)
+	data.PageCount = len(items)
+	// Pinned cards already shown at the top still count toward the page.
+	if len(pinned) > 0 {
+		shown := make(map[int64]bool, len(pinned))
+		for _, n := range pinned {
+			shown[n.ID] = true
+		}
+		rest := items[:0]
+		for _, n := range items {
+			if !shown[n.ID] {
+				rest = append(rest, n)
+			}
+		}
+		items = rest
+	}
 	data.Filter, data.Notes, data.Total = f, items, total
 	data.HasMore = f.Offset+f.Limit < total
 	if err != nil {
@@ -1096,7 +1115,7 @@ func (s *Server) partialNotes(w http.ResponseWriter, r *http.Request, u auth.Use
 	// The fragment file defines "noteslist"; its own file template is empty.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.Tmpl.ExecuteTemplate(w, "noteslist", map[string]interface{}{
-		"Notes": items, "Total": total, "HasMore": f.Offset+f.Limit < total, "Filter": f,
+		"Notes": items, "Total": total, "PageCount": len(items), "HasMore": f.Offset+f.Limit < total, "Filter": f,
 	}); err != nil {
 		http.Error(w, "Could not load notes.", http.StatusInternalServerError)
 	}
@@ -1156,7 +1175,7 @@ func (s *Server) settingsReindex(w http.ResponseWriter, r *http.Request, u auth.
 
 func (s *Server) mapPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
 	locs, _ := notes.LocationCounts(udb)
-	s.render(w, "map.html", map[string]interface{}{"Title": "Map", "User": u, "Locations": locs})
+	s.render(w, "map.html", map[string]interface{}{"Title": "Map", "Theme": notes.GetSetting(udb, "theme", "system"), "User": u, "Locations": locs})
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {

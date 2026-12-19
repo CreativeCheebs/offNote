@@ -1,21 +1,33 @@
 {{template "head" .}}
-<main class="authwrap">
-  <div class="authcard">
-    <a class="brand authbrand" href="/"><span class="brand-mark">o</span>Offnote</a>
-    <h1>{{if eq .Mode "register"}}Create account{{else}}Sign in{{end}}</h1>
-    {{if and (eq .Mode "register") .First}}<p class="hint">The first account becomes the admin. Later accounts are regular users, each with a separate notes database.</p>{{end}}
-    {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
-    <form action="{{if eq .Mode "register"}}/register{{else}}/login{{end}}" method="post">
-      <label>Username<input type="text" name="username" autocomplete="username" required></label>
-      <label>Password<input type="password" name="password" autocomplete="{{if eq .Mode "register"}}new-password{{else}}current-password{{end}}" required minlength="8"></label>
-      <button class="btn" type="submit">{{if eq .Mode "register"}}Create account{{else}}Sign in{{end}}</button>
-    </form>
-    {{if eq .Mode "register"}}
-    <p class="hint">Already have an account? <a href="/login">Sign in.</a></p>
-    {{else}}
-    <p class="hint">First time here? You need an account before you can sign in.</p>
-    <a class="btn ghost authswitch" href="/register">Create account</a>
-    {{end}}
+<main class="auth-shell">
+  <div class="auth-layout">
+    <section class="auth-panel" aria-labelledby="auth-title">
+      <a class="auth-wordmark" href="/">
+        <img src="/static/offnote.svg" width="36" height="36" alt="">
+        Offnote
+      </a>
+      <div class="auth-intro">
+        <h1 id="auth-title">{{if eq .Mode "register"}}Create an account{{else}}Sign in{{end}}</h1>
+        {{if and (eq .Mode "register") .First}}
+        <p>The first account on this server becomes the admin. Each account has its own notes.</p>
+        {{end}}
+      </div>
+      {{if .Error}}<p class="auth-error" role="alert">{{.Error}}</p>{{end}}
+      <form class="auth-form" action="{{if eq .Mode "register"}}/register{{else}}/login{{end}}" method="post">
+        <label for="auth-username">Username</label>
+        <input id="auth-username" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <label for="auth-password">Password</label>
+        <input id="auth-password" type="password" name="password" autocomplete="{{if eq .Mode "register"}}new-password{{else}}current-password{{end}}"{{if eq .Mode "register"}} aria-describedby="auth-password-hint"{{end}} required minlength="8">
+        {{if eq .Mode "register"}}<p class="auth-field-hint" id="auth-password-hint">Use at least 8 characters.</p>{{end}}
+        <button type="submit">{{if eq .Mode "register"}}Create account{{else}}Sign in{{end}}</button>
+      </form>
+      <p class="auth-alternate">
+        {{if eq .Mode "register"}}Already have an account? <a href="/login">Sign in</a>{{else}}New to Offnote? <a href="/register">Create an account</a>{{end}}
+      </p>
+    </section>
+    <div class="auth-art" aria-hidden="true">
+      <img src="/static/field-note.svg" width="620" height="520" alt="">
+    </div>
   </div>
 </main>
 {{template "foot" .}}

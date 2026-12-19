@@ -1,5 +1,11 @@
 # Offnote web changelog
 
+## 1.6.0
+
+- Refreshed sign-in, notes, places and settings with light and dark themes and phone navigation.
+- Switch layouts from Notes, open tags directly in the text and jump to sections in Settings.
+- Fixed repeated pins, attachment previews on pinned notes and filters getting lost across views.
+
 ## 1.5.0
 
 - Desktop polish: the capture box is clearer and focused on arrival, with Ctrl/Cmd+Enter to save and Esc to leave; `/` jumps to search and Esc clears it.

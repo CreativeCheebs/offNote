@@ -126,6 +126,27 @@ func ExtractTags(text string) []string {
 	return out
 }
 
+// BodyPart keeps literal text separate from clickable tags. The template
+// escapes both as ordinary strings, preserving line breaks and punctuation.
+type BodyPart struct{ Text, Tag string }
+
+func BodyParts(body string) []BodyPart {
+	var parts []BodyPart
+	start := 0
+	for _, m := range tagRe.FindAllStringSubmatchIndex(body, -1) {
+		hash := m[2] - 1
+		if start < hash {
+			parts = append(parts, BodyPart{Text: body[start:hash]})
+		}
+		parts = append(parts, BodyPart{Text: body[hash:m[3]], Tag: body[m[2]:m[3]]})
+		start = m[3]
+	}
+	if start < len(body) {
+		parts = append(parts, BodyPart{Text: body[start:]})
+	}
+	return parts
+}
+
 type Note struct {
 	ID        int64
 	CreatedAt string
@@ -714,7 +735,7 @@ func Unarchive(sqldb *sql.DB, id int64) error {
 // PinnedSection returns pinned, unarchived notes, newest pins first.
 func PinnedSection(sqldb *sql.DB, limit int) ([]Note, error) {
 	rows, err := sqldb.Query(
-		`SELECT id, created_at, body, location FROM notes WHERE pinned_at IS NOT NULL AND COALESCE(archived, 0) = 0 ORDER BY pinned_at DESC, id DESC LIMIT ?`, limit)
+		`SELECT id, created_at, body, location, COALESCE(kind,''), COALESCE(attachment_sha256,'') FROM notes WHERE pinned_at IS NOT NULL AND COALESCE(archived, 0) = 0 ORDER BY pinned_at DESC, id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -723,8 +744,8 @@ func PinnedSection(sqldb *sql.DB, limit int) ([]Note, error) {
 	var ids []int64
 	for rows.Next() {
 		var n Note
-		if rows.Scan(&n.ID, &n.CreatedAt, &n.Body, &n.Location) != nil {
-			continue
+		if err := rows.Scan(&n.ID, &n.CreatedAt, &n.Body, &n.Location, &n.Kind, &n.AttachmentSHA); err != nil {
+			return nil, err
 		}
 		n.Pinned = true
 		out = append(out, n)
