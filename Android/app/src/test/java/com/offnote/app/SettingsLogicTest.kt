@@ -23,6 +23,15 @@ class SettingsLogicTest {
     // ---------------------------------------------------------- extractTags
 
     @Test
+    fun tagHighlightsCoverEachOccurrenceAndPreserveRouting() {
+        val note = "#work, call 🐝 ab#skip\n#über/1! #work. #a#b ##ignore"
+        val highlights = mutableListOf<String>()
+        SettingsLogic.forEachTag(note) { start, end -> highlights.add(note.substring(start, end)) }
+        assertEquals(listOf("#work", "#über/1", "#work", "#a"), highlights)
+        assertEquals(listOf("work", "über/1", "a"), SettingsLogic.extractTags(note))
+    }
+
+    @Test
     fun extractTags_basic() {
         assertEquals(listOf("home"), SettingsLogic.extractTags("Call the plumber #home"))
         assertEquals(listOf("work", "home"), SettingsLogic.extractTags("#work and #home"))

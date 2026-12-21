@@ -453,5 +453,7 @@ class SyncRepositoryTest {
         override suspend fun markUploaded(id: Long) = throw UnsupportedOperationException()
         override suspend fun markAvailable(id: Long) = throw UnsupportedOperationException()
         override suspend fun byId(id: Long): NoteEntity? = throw UnsupportedOperationException()
+        override suspend fun removeLocally(id: Long) = throw UnsupportedOperationException()
+        override suspend fun hasAttachmentReference(path: String): Boolean = throw UnsupportedOperationException()
     }
 }

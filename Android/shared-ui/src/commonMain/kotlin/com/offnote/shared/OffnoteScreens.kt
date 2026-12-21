@@ -1,4 +1,4 @@
-﻿package com.offnote.shared
+package com.offnote.shared
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -6,148 +6,119 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.offnote.shared.settings.SettingsLogic
 import kotlinx.coroutines.delay
 
-/*
- * Material Design 3 theming: "Pine & Marigold", see docs/design/REDESIGN-SPEC.md.
- *
- * Every color slot is set explicitly: a slot left out would silently fall
- * back to the M3 purple baseline. The launcher icon and widget colors are not
- * part of this pass and may differ.
- */
+/** Warm paper surfaces with violet actions. Wallpaper colours can replace the scheme. */
 
 private val OffnoteLightColors = lightColorScheme(
-    primary = Color(0xFF2F6B5F),
+    primary = Color(0xFF5648BF),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCDE8DF),
-    onPrimaryContainer = Color(0xFF0B2F28),
-    secondary = Color(0xFF56625E),
+    primaryContainer = Color(0xFFEEEAFD),
+    onPrimaryContainer = Color(0xFF322867),
+    secondary = Color(0xFF615E71),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDCE5E1),
-    onSecondaryContainer = Color(0xFF142420),
-    tertiary = Color(0xFF7A5900),
+    secondaryContainer = Color(0xFFE8E5F3),
+    onSecondaryContainer = Color(0xFF262339),
+    tertiary = Color(0xFF735500),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFCE7AE),
+    tertiaryContainer = Color(0xFFFFD061),
     onTertiaryContainer = Color(0xFF2A1D00),
     error = Color(0xFFB3412E),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFF9DCD5),
     onErrorContainer = Color(0xFF3F0E06),
-    background = Color(0xFFF6F6F3),
-    onBackground = Color(0xFF1C1F1E),
-    surface = Color(0xFFF6F6F3),
-    onSurface = Color(0xFF1C1F1E),
-    surfaceVariant = Color(0xFFE2E5E1),
-    onSurfaceVariant = Color(0xFF4E5552),
-    outline = Color(0xFF7A817D),
-    outlineVariant = Color(0xFFCDD2CE),
+    background = Color(0xFFF8F7F4),
+    onBackground = Color(0xFF24242C),
+    surface = Color(0xFFF8F7F4),
+    onSurface = Color(0xFF24242C),
+    surfaceVariant = Color(0xFFE9E7E4),
+    onSurfaceVariant = Color(0xFF666572),
+    outline = Color(0xFF797682),
+    outlineVariant = Color(0xFFE4E2E0),
     scrim = Color(0xFF000000),
-    inverseSurface = Color(0xFF2E3230),
-    inverseOnSurface = Color(0xFFEFF1EE),
-    inversePrimary = Color(0xFF93D3C2),
+    inverseSurface = Color(0xFF33323B),
+    inverseOnSurface = Color(0xFFF5F3F9),
+    inversePrimary = Color(0xFFC3B7FF),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF1F2EE),
-    surfaceContainer = Color(0xFFECEDE9),
-    surfaceContainerHigh = Color(0xFFE6E8E3),
-    surfaceContainerHighest = Color(0xFFE0E3DE),
-    surfaceDim = Color(0xFFD8DBD6),
-    surfaceBright = Color(0xFFF6F6F3),
+    surfaceContainerLow = Color(0xFFF4F3EF),
+    surfaceContainer = Color(0xFFF0EEEC),
+    surfaceContainerHigh = Color(0xFFEAE8E6),
+    surfaceContainerHighest = Color(0xFFE5E3E1),
+    surfaceDim = Color(0xFFDCDBD8),
+    surfaceBright = Color(0xFFF8F7F4),
 )
 
 private val OffnoteDarkColors = darkColorScheme(
-    primary = Color(0xFF93D3C2),
-    onPrimary = Color(0xFF00382F),
-    primaryContainer = Color(0xFF1E4F45),
-    onPrimaryContainer = Color(0xFFC9EDE3),
-    secondary = Color(0xFFBAC9C3),
-    onSecondary = Color(0xFF24332F),
-    secondaryContainer = Color(0xFF34433F),
-    onSecondaryContainer = Color(0xFFD6E5DF),
-    tertiary = Color(0xFFEFC459),
+    primary = Color(0xFFC3B7FF),
+    onPrimary = Color(0xFF241664),
+    primaryContainer = Color(0xFF393252),
+    onPrimaryContainer = Color(0xFFE7DFFF),
+    secondary = Color(0xFFCAC5D9),
+    onSecondary = Color(0xFF302D3E),
+    secondaryContainer = Color(0xFF423E52),
+    onSecondaryContainer = Color(0xFFE8E3F4),
+    tertiary = Color(0xFFF6C458),
     onTertiary = Color(0xFF402D00),
-    tertiaryContainer = Color(0xFF4D3A06),
-    onTertiaryContainer = Color(0xFFFCE7AE),
+    tertiaryContainer = Color(0xFF5A410A),
+    onTertiaryContainer = Color(0xFFFFE8AC),
     error = Color(0xFFF4AB9C),
     onError = Color(0xFF5F1609),
     errorContainer = Color(0xFF6E2618),
     onErrorContainer = Color(0xFFFFDAD2),
-    background = Color(0xFF121514),
-    onBackground = Color(0xFFE2E4E1),
-    surface = Color(0xFF121514),
-    onSurface = Color(0xFFE2E4E1),
-    surfaceVariant = Color(0xFF3F4744),
-    onSurfaceVariant = Color(0xFFBEC6C2),
-    outline = Color(0xFF89918D),
-    outlineVariant = Color(0xFF3F4744),
+    background = Color(0xFF1B1B21),
+    onBackground = Color(0xFFF6F3ED),
+    surface = Color(0xFF1B1B21),
+    onSurface = Color(0xFFF6F3ED),
+    surfaceVariant = Color(0xFF393840),
+    onSurfaceVariant = Color(0xFFB7B6BF),
+    outline = Color(0xFF95939F),
+    outlineVariant = Color(0xFF393840),
     scrim = Color(0xFF000000),
-    inverseSurface = Color(0xFFE2E4E1),
-    inverseOnSurface = Color(0xFF2E3230),
-    inversePrimary = Color(0xFF2F6B5F),
-    surfaceContainerLowest = Color(0xFF0D100F),
-    surfaceContainerLow = Color(0xFF1A1D1C),
-    surfaceContainer = Color(0xFF1E2120),
-    surfaceContainerHigh = Color(0xFF282C2A),
-    surfaceContainerHighest = Color(0xFF333735),
-    surfaceDim = Color(0xFF121514),
-    surfaceBright = Color(0xFF383C3A),
+    inverseSurface = Color(0xFFF6F3ED),
+    inverseOnSurface = Color(0xFF33323B),
+    inversePrimary = Color(0xFF5648BF),
+    surfaceContainerLowest = Color(0xFF25252E),
+    surfaceContainerLow = Color(0xFF25252E),
+    surfaceContainer = Color(0xFF292930),
+    surfaceContainerHigh = Color(0xFF303038),
+    surfaceContainerHighest = Color(0xFF393941),
+    surfaceDim = Color(0xFF1B1B21),
+    surfaceBright = Color(0xFF414149),
 )
 
 /** Roles that M3 has no slot for: note card surface and the success trio. */
@@ -166,7 +137,7 @@ object OffnoteExtraColors {
         onSuccessContainer = Color(0xFF0A2E17),
     )
     val dark = OffnoteExtras(
-        card = Color(0xFF1A1D1C),
+        card = Color(0xFF25252E),
         success = Color(0xFF86D3A0),
         successContainer = Color(0xFF1D4A2E),
         onSuccessContainer = Color(0xFFC8F0D4),
@@ -186,7 +157,7 @@ fun offnoteExtras(): OffnoteExtras = if (LocalOffnoteDark.current) OffnoteExtraC
 private val OffnoteTypography = Typography(
     displaySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = 0.sp),
     headlineMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = 0.sp),
-    headlineSmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp),
+    headlineSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp),
     titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
     titleSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
@@ -211,7 +182,7 @@ private val OffnoteShapes = Shapes(
 
 /**
  * [darkTheme] is resolved by the host (system, or the user's Light/Dark
- * choice). [colorScheme] replaces the Pine & Marigold colours when set, for
+ * choice). [colorScheme] replaces the default colours when set, for
  * example with the Android 12+ wallpaper colours; it must match [darkTheme].
  */
 @Composable
@@ -255,28 +226,14 @@ private fun SavedPill(visible: Boolean, label: String, modifier: Modifier = Modi
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(label, style = MaterialTheme.typography.labelMedium)
+                Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
-/** Light mode cards carry a 1 px outline; dark mode gets its lift from the card color. */
 @Composable
-internal fun cardBorder(): BorderStroke? =
-    if (LocalOffnoteDark.current) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-
-/** `#tag` chip (derived from note text at render time). */
-@Composable
-internal fun TagChip(tag: String) {
-    Surface(
-        shape = MaterialTheme.shapes.extraSmall,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ) {
-        Text("#$tag", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-    }
-}
+internal fun cardBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,10 +255,14 @@ fun CaptureScreen(
     onRequestMicPermission: () -> Unit = {},
     onVoiceStart: () -> Unit = {},
     onVoiceStop: () -> Unit = {},
-    onVoiceCancel: () -> Unit = {},
     isRecording: Boolean = false,
+    captureBusy: Boolean = false,
     amplitudeProvider: () -> Float = { 0f },
     onInkDone: (InkPage) -> Unit = {},
+    onInkChange: (InkPage?) -> Unit = {},
+    onInkClose: () -> Unit = {},
+    inkRevision: Int = 0,
+    quickCapture: Boolean = false,
     /** Host reports the stylus barrel button being held (erase mode). */
     stylusEraseDown: Boolean = false,
     // Lock-screen host: hide the in-app-only affordances; show a close
@@ -319,29 +280,21 @@ fun CaptureScreen(
     topInsetPx: Int? = null,
     /** Notes not sent yet; above zero the Notes icon gets a marigold dot. */
     waitingCount: Int = 0,
-    /** Replaces the "Draft kept on this phone" line under the card when set. */
+    /** Optional instruction shown by the lock-screen host. */
     bottomHint: String? = null,
+    dateLabel: String = "",
     /** True when a routing rule files this tag; the pill only names tags that route. */
     isTagRouted: (String) -> Boolean = { false },
 ) {
     val topBarInsets = topInsetPx?.let { WindowInsets(0, it, 0, 0) } ?: TopAppBarDefaults.windowInsets
     var note by remember { mutableStateOf(initialText) }
     val focusRequester = remember { FocusRequester() }
-    var mode by remember { mutableStateOf(if (initialMode == "ink") "ink" else "text") } // text | ink | voice
-    var focused by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(initialMode) }
     // "Saved" pill: label plus a counter so two identical saves still restart the timer.
     var savedLabel by remember { mutableStateOf("") }
     var savedVisible by remember { mutableStateOf(false) }
     var savedTick by remember { mutableStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusToken) {
-        withFrameNanos { }
-        if (mode == "text") {
-            focusRequester.requestFocus()
-            // A later bump (New note from the list) also brings the keyboard back.
-            if (focusToken > 0) keyboard?.show()
-        }
-    }
     LaunchedEffect(savedTick) {
         if (savedTick > 0) {
             // Focus returns to the field, ready for the next thought.
@@ -382,7 +335,8 @@ fun CaptureScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
+                    if (mode == "text" && !showCloseWhenText) OffnoteTitle(textTitle)
+                    else Text(
                         when (mode) {
                             "ink" -> "Ink note"
                             "voice" -> "Recording"
@@ -390,16 +344,27 @@ fun CaptureScreen(
                         },
                     )
                 },
+                actions = {
+                    SavedPill(savedVisible, savedLabel, Modifier.widthIn(max = 160.dp).padding(end = 8.dp))
+                },
                 navigationIcon = {
                     if (mode != "text" || showCloseWhenText) {
                         IconButton(onClick = {
                             when (mode) {
-                                "voice" -> { onVoiceCancel(); mode = "text" }
-                                "ink" -> mode = "text"
+                                "voice" -> {
+                                    if (quickCapture) onDismiss() else {
+                                        if (isRecording) onVoiceStop()
+                                        mode = "text"
+                                    }
+                                }
+                                "ink" -> if (quickCapture) onDismiss() else {
+                                    onInkClose()
+                                    mode = "text"
+                                }
                                 else -> onDismiss()
                             }
-                        }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close")
+                        }, enabled = !captureBusy) {
+                            Icon(Icons.Filled.Close, contentDescription = if (quickCapture) "Save and close" else "Close")
                         }
                     }
                 },
@@ -420,11 +385,11 @@ fun CaptureScreen(
         val showBottomBar = mode == "text" && showNotesButton && showSettings
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (status.isNotBlank()) {
-                // Carries voice and permission errors; stays above the card.
+                // Voice and permission errors stay visible above the editor.
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -434,16 +399,21 @@ fun CaptureScreen(
             }
             when (mode) {
                 "ink" -> {
-                    InkCanvas(
-                        onDone = { page ->
-                            onInkDone(page)
-                            mode = "text"
-                        },
-                        stylusEraseDown = stylusEraseDown,
-                        pen = pen,
-                        onPenChange = { pen = it },
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    )
+                    key(inkRevision) {
+                        InkCanvas(
+                            onDone = { page ->
+                                onInkDone(page)
+                                if (!quickCapture) mode = "text"
+                            },
+                            onPageChange = onInkChange,
+                            showClear = !quickCapture,
+                            saving = captureBusy,
+                            stylusEraseDown = stylusEraseDown,
+                            pen = pen,
+                            onPenChange = { pen = it },
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
+                    }
                     Text(
                         "Write with a stylus; scroll with two fingers. Hold the pen's barrel button to erase. Done saves it as a picture note.",
                         style = MaterialTheme.typography.bodySmall,
@@ -452,130 +422,115 @@ fun CaptureScreen(
                 }
                 "voice" -> {
                     Spacer(Modifier.weight(0.2f))
-                    VoiceRecordingPanel(
-                        amplitudeProvider = amplitudeProvider,
-                        onStop = {
+                    if (isRecording) {
+                        val stop = {
                             onVoiceStop()
-                            mode = "text"
-                        },
-                        onCancel = {
-                            onVoiceCancel()
-                            mode = "text"
-                        },
-                    )
+                            if (!quickCapture) mode = "text"
+                        }
+                        if (quickCapture) {
+                            androidx.compose.ui.window.Dialog(
+                                onDismissRequest = stop,
+                                properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
+                            ) { VoiceRecordingPanel(amplitudeProvider, stop) }
+                        } else {
+                            VoiceRecordingPanel(amplitudeProvider, stop)
+                        }
+                    } else if (!captureBusy) {
+                        Button(onClick = {
+                            if (micPermissionGranted) onVoiceStart()
+                            else {
+                                pendingVoice = true
+                                onRequestMicPermission()
+                            }
+                        }) { Text("Start recording") }
+                    } else {
+                        CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                    }
                     Spacer(Modifier.weight(1f))
                 }
                 else -> {
-                    val tags = remember(note) { SettingsLogic.extractTags(note) }
-                    // The card is the field: no outlined input inside a card.
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = offnoteExtras().card,
-                        shadowElevation = if (focused) 3.dp else 1.dp,
-                        border = if (focused) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else cardBorder(),
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    ) {
-                        Box {
-                            Column(Modifier.fillMaxSize()) {
-                                BasicTextField(
-                                    value = note,
-                                    onValueChange = {
-                                        note = it
-                                        onTextChange(it)
-                                    },
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences,
-                                        keyboardType = KeyboardType.Text,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                        .padding(start = 16.dp, end = 16.dp, top = 16.dp)
-                                        .focusRequester(focusRequester)
-                                        .onFocusChanged { focused = it.isFocused }
-                                        .semantics { contentDescription = "Note text" }
-                                        .onPreviewKeyEvent { event ->
-                                            if (event.type != KeyEventType.KeyDown) false
-                                            else if (isSaveKey(event)) {
-                                                doSave()
-                                                true
-                                            } else if (isDismissKey(event)) {
-                                                onDismiss()
-                                                true
-                                            } else false
-                                        },
-                                    decorationBox = { inner ->
-                                        Box(Modifier.fillMaxSize()) {
-                                            if (note.isEmpty()) {
-                                                Text(
-                                                    "Take a note… #tags file it",
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            inner()
-                                        }
-                                    },
-                                )
-                                if (tags.isNotEmpty()) {
-                                    // Live preview of where the note will be filed.
-                                    Row(
-                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text("Files to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        tags.forEach { TagChip(it) }
-                                    }
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    IconButton(onClick = { mode = "ink" }) {
-                                        Icon(OffnoteIcons.Pen, contentDescription = "Ink note", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    IconButton(onClick = {
-                                        if (isRecording) {
-                                            onVoiceStop()
-                                            mode = "voice"
-                                        } else if (!micPermissionGranted) {
-                                            pendingVoice = true
-                                            onRequestMicPermission()
-                                        } else {
-                                            onVoiceStart()
-                                            mode = "voice"
-                                        }
-                                    }) {
-                                        Icon(OffnoteIcons.Mic, contentDescription = "Voice note", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    Button(
-                                        onClick = { doSave() },
-                                        enabled = note.isNotBlank(),
-                                        modifier = Modifier.height(48.dp),
-                                        shape = CircleShape,
-                                    ) { Text("Save", style = MaterialTheme.typography.labelLarge) }
-                                }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        // Request focus in the same subcomposition as the attached field.
+                        LaunchedEffect(focusToken) {
+                            focusRequester.requestFocus()
+                            if (focusToken > 0) keyboard?.show()
+                        }
+                        val showDate = dateLabel.isNotEmpty() && maxHeight >= 112.dp
+                        Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
+                            if (showDate) {
+                                Text(dateLabel, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 5.dp, bottom = 14.dp))
                             }
-                            // "Saved" confirmation, top-right of the card; announced politely.
-                            SavedPill(
-                                visible = savedVisible,
-                                label = savedLabel,
-                                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                            val writing = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 20.sp, lineHeight = 31.sp, letterSpacing = (-0.2).sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            BasicTextField(
+                                value = note,
+                                onValueChange = {
+                                    note = it
+                                    onTextChange(it)
+                                },
+                                textStyle = writing,
+                                visualTransformation = tagTransformation(),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                                    .focusRequester(focusRequester)
+                                    .semantics { contentDescription = "Note text" }
+                                    .onPreviewKeyEvent { event ->
+                                        when {
+                                            event.type != KeyEventType.KeyDown -> false
+                                            isSaveKey(event) -> { doSave(); true }
+                                            isDismissKey(event) -> { onDismiss(); true }
+                                            else -> false
+                                        }
+                                    },
+                                readOnly = captureBusy,
+                                decorationBox = { inner ->
+                                    Box(Modifier.fillMaxSize()) {
+                                        if (note.isEmpty()) {
+                                            Text("What's on your mind?", style = writing,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        inner()
+                                    }
+                                },
                             )
                         }
                     }
-                    val hint = bottomHint ?: if (note.isNotEmpty()) "Draft kept on this phone" else null
-                    if (hint != null) {
-                        Text(
-                            hint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (bottomHint != null) {
+                        Text(bottomHint, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val labels = maxWidth >= 280.dp * LocalDensity.current.fontScale
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            CaptureTool("Ink", OffnoteIcons.Pen, labels) { if (!captureBusy) mode = "ink" }
+                            CaptureTool("Voice", OffnoteIcons.Mic, labels) {
+                                if (captureBusy) return@CaptureTool
+                                if (!micPermissionGranted) {
+                                    mode = "voice"
+                                    pendingVoice = true
+                                    onRequestMicPermission()
+                                } else {
+                                    onVoiceStart()
+                                    mode = "voice"
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Button(
+                                onClick = { doSave() },
+                                enabled = note.isNotBlank() && !captureBusy,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            ) {
+                                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(7.dp))
+                                Text("Save")
+                            }
+                        }
                     }
                 }
             }
@@ -590,6 +545,19 @@ fun CaptureScreen(
             )
         }
         }
+    }
+}
+
+@Composable
+private fun CaptureTool(label: String, icon: ImageVector, showLabel: Boolean, onClick: () -> Unit) {
+    if (showLabel) {
+        TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label)
+        }
+    } else {
+        IconButton(onClick = onClick) { Icon(icon, contentDescription = "$label note") }
     }
 }
 
@@ -617,4 +585,6 @@ data class NoteListItem(
     val attachmentSha: String = "",
     /** Voice rows: one small line about where the audio is ("" = nothing to say). */
     val audioNote: String = "",
+    /** Short calendar date alongside Today or Yesterday. */
+    val shortDate: String = "",
 )

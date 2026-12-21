@@ -1,10 +1,20 @@
 package com.offnote.app
 
+import com.offnote.shared.settings.RecordingMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** Recording quality names map to encoder settings; typos fall back safely. */
 class AudioQualityTest {
+    @Test
+    fun voiceSaveMode_keepsConfiguredModesAndMapsLegacyAskToLater() {
+        assertEquals(RecordingMode.NOW, RecordingMode.fromName("now"))
+        assertEquals(RecordingMode.LATER, RecordingMode.fromName("later"))
+        assertEquals(RecordingMode.NEVER, RecordingMode.fromName("never"))
+        assertEquals(RecordingMode.LATER, RecordingMode.fromName("ask"))
+        assertEquals(RecordingMode.LATER, RecordingMode.fromName(""))
+    }
+
     @Test
     fun fromName_mapsKnownQualities() {
         assertEquals(AudioQuality.COMPACT, AudioQuality.fromName("compact"))

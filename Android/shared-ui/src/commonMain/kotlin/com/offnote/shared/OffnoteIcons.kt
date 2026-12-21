@@ -12,6 +12,18 @@ import androidx.compose.ui.unit.dp
  * Icon() tints them.
  */
 object OffnoteIcons {
+    val Tag by lazy {
+        icon("Tag", "M9 3h2L8 21H6zM16 3h2l-3 18h-2zM4 8h17v2H4zM3 14h17v2H3z")
+    }
+    val Grid by lazy {
+        icon("Grid", "M3 3h8v8H3zM5 5v4h4V5zM13 3h8v8h-8zM15 5v4h4V5z" +
+            "M3 13h8v8H3zM5 15v4h4v-4zM13 13h8v8h-8zM15 15v4h4v-4z")
+    }
+    val Note by lazy {
+        icon("Note", "M7 2h10q4 0 4 4v12q0 4-4 4H7q-4 0-4-4V6q0-4 4-4z" +
+            "M7 4q-2 0-2 2v12q0 2 2 2h10q2 0 2-2V6q0-2-2-2zM8 7h8v2H8zM8 11h5v2H8zM8 15h8v2H8z")
+    }
+
     private fun icon(name: String, path: String): ImageVector =
         ImageVector.Builder(
             name = name,

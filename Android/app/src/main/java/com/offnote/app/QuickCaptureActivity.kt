@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
@@ -22,13 +23,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.offnote.shared.CaptureScreen
 import com.offnote.shared.InkPage
-import com.offnote.shared.VoiceSaveChoice
-import com.offnote.shared.VoiceSaveChoiceDialog
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * Lock-screen quick capture: the same capture surface as the app (text,
@@ -45,10 +43,20 @@ class QuickCaptureActivity : ComponentActivity() {
 
     private var micGranted by mutableStateOf(false)
     private var isRecording by mutableStateOf(false)
-    private var recorder: VoiceRecorder? = null
+    private val voice by lazy { VoiceCapture(this, "android_lockscreen") }
     private var voiceStatus by mutableStateOf("")
-    private var pendingVoiceFile by mutableStateOf<File?>(null)
-    private var transcriptionReady by mutableStateOf(false)
+    private var busy by mutableStateOf(false)
+    private var editorText = ""
+    private var inkPage: InkPage? = null
+    private var closing: Deferred<CloseResult>? = null
+
+    private class CloseResult(
+        val text: Result<Unit>?,
+        val ink: Result<Unit>?,
+        val voice: Result<*>?,
+    ) {
+        val failed: Boolean get() = listOfNotNull(text, ink, voice).any { it.isFailure }
+    }
     private val stylusTracker = StylusButtonTracker()
 
     /**
@@ -93,67 +101,51 @@ class QuickCaptureActivity : ComponentActivity() {
         }
         refreshMicPermission()
         // Notification "Voice" / "Ink" actions open straight in that mode.
-        val startMode = intent?.getStringExtra(EXTRA_START_MODE) ?: "text"
+        val requestedMode = intent?.getStringExtra(EXTRA_START_MODE)
+        val startMode = when (requestedMode) {
+            "ink" -> "ink"
+            "voice" -> if (savedInstanceState == null) "voice" else "text"
+            else -> "text"
+        }
 
         setContent {
             OffnoteAppTheme {
+                BackHandler { closeCapture() }
                 CaptureScreen(
-                    onSave = { text ->
-                        lifecycleScope.launch {
-                            NoteRepository.save(applicationContext, text, source = "android_lockscreen")
-                            Toast.makeText(applicationContext, "Saved", Toast.LENGTH_SHORT).show()
-                            finish()
-                        }
-                        true
+                    onSave = {
+                        closeCapture()
+                        false // Show confirmation only after the local write.
                     },
+                    onTextChange = { editorText = it },
                     onSettings = {},
                     onOutbox = {},
                     status = voiceStatus,
-                    onDismiss = { cancelRecording(); finish() },
-                    // Voice + ink are available here too.
+                    onDismiss = { closeCapture() },
                     micPermissionGranted = micGranted,
                     onRequestMicPermission = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        } else micGranted = true
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onVoiceStart = { startRecording() },
-                    onVoiceStop = { stopRecordingToPending() },
-                    onVoiceCancel = { cancelRecording() },
+                    onVoiceStop = { closeCapture() },
                     isRecording = isRecording,
-                    amplitudeProvider = {
-                        val r = recorder
-                        if (r != null) {
-                            r.pollAmplitude()
-                            r.amplitude
-                        } else 0f
+                    captureBusy = busy,
+                    amplitudeProvider = voice::amplitude,
+                    onInkDone = {
+                        inkPage = it
+                        closeCapture()
                     },
-                    onInkDone = { page -> saveInkNote(page) },
+                    onInkChange = { inkPage = it },
                     stylusEraseDown = stylusTracker.eraseDown,
-                    // Lock screen: no Settings, no Notes list; a close button
-                    // in text mode too; full screen is the default layout.
+                    quickCapture = true,
                     showSettings = false,
                     showNotesButton = false,
                     showCloseWhenText = true,
                     textTitle = "Quick note",
-                    bottomHint = "Saving closes this. Unlock to see your notes.",
+                    bottomHint = "Your note is saved when you close. Unlock to see your notes.",
                     initialMode = startMode,
+                    focusToken = if (requestedMode == "text") 1 else 0,
                     topInsetPx = statusBarTopPx,
                 )
-                pendingVoiceFile?.let { file ->
-                    VoiceSaveChoiceDialog(
-                        serviceConfigured = transcriptionReady,
-                        onChoice = { choice ->
-                            pendingVoiceFile = null
-                            lifecycleScope.launch {
-                                val config = withContext(Dispatchers.IO) {
-                                    ConfigStore.load(applicationContext)
-                                }
-                                saveVoiceNote(file, config, choice)
-                            }
-                        },
-                    )
-                }
             }
         }
     }
@@ -174,121 +166,69 @@ class QuickCaptureActivity : ComponentActivity() {
     }
 
     private fun startRecording() {
-        if (isRecording) return
+        if (voice.active || closing != null) return
         voiceStatus = ""
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val config = ConfigStore.load(applicationContext)
-                val r = VoiceRecorder(applicationContext)
-                r.start(AudioQuality.fromName(config.transcription.audioQuality))
-                recorder = r
-                isRecording = true
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    voiceStatus = "Recording could not start: ${e.message ?: "unknown error"}"
-                }
-            }
+        busy = true
+        lifecycleScope.launch {
+            val result = voice.start()
+            if (closing != null || isFinishing) return@launch
+            busy = false
+            isRecording = result.isSuccess
+            if (result.isFailure) voiceStatus = "Recording could not start. Check microphone access and try again."
         }
     }
 
-    private fun stopRecordingToPending() {
-        val r = recorder
-        recorder = null
+    private fun closeCapture() {
+        val write = beginClose()
+        if (write == null) {
+            finish()
+        } else {
+            lifecycleScope.launch { completeClose(write, write.await()) }
+        }
+    }
+
+    private fun beginClose(): Deferred<CloseResult>? {
+        closing?.let { return it }
+        val text = editorText.trim()
+        val ink = inkPage
+        val audio = voice.finish()
+        if (text.isEmpty() && ink == null && audio == null) return null
+
+        val app = applicationContext
+        busy = true
         isRecording = false
-        if (r == null) {
-            finish()
-            return
-        }
-
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                runCatching { r.stop() }.getOrNull()
+        return captureWrites.async {
+            val savedText = text.takeIf { it.isNotEmpty() }?.let {
+                runCatching { NoteRepository.save(app, it, source = "android_lockscreen") }
             }
-            if (file == null || !file.exists()) {
-                voiceStatus = "The recording could not be saved."
-                return@launch
+            val savedInk = ink?.let {
+                runCatching { saveInk(app, it) }
             }
-            val config = withContext(Dispatchers.IO) { ConfigStore.load(applicationContext) }
-            when (config.transcription.defaultMode) {
-                "now" -> saveVoiceNote(file, config, VoiceSaveChoice.NOW)
-                "later" -> saveVoiceNote(file, config, VoiceSaveChoice.LATER)
-                "never" -> saveVoiceNote(file, config, VoiceSaveChoice.NEVER)
-                else -> {
-                    transcriptionReady = config.transcription.enabled
-                    pendingVoiceFile = file
-                }
-            }
-        }
+            val savedVoice = audio?.await()
+            CloseResult(savedText, savedInk, savedVoice)
+        }.also { closing = it }
     }
 
-    private fun saveVoiceNote(file: File, config: AppConfig, choice: VoiceSaveChoice) {
-        lifecycleScope.launch {
-            val transcribe = choice != VoiceSaveChoice.NEVER
-            withContext(Dispatchers.IO) {
-                NoteRepository.saveAttachment(
-                    applicationContext, "voice",
-                    VoiceRecorder.relativePath(applicationContext, file),
-                    source = "android_lockscreen",
-                    transcribeState = if (transcribe) "pending" else "none",
-                )
-                if (choice == VoiceSaveChoice.NOW) TranscribeWorker.enqueue(applicationContext)
-            }
-            val message = when {
-                !transcribe -> "Voice note saved"
-                !config.transcription.enabled ->
-                    "Voice note saved. Set up transcription to write down words."
-                choice == VoiceSaveChoice.NOW -> "Voice note saved. Writing down words..."
-                else -> "Voice note saved. Words will be written down later."
-            }
-            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
-            // Quick capture: close the lock screen surface after saving.
+    private fun completeClose(write: Deferred<CloseResult>, result: CloseResult) {
+        if (closing !== write) return
+        voice.finish()?.let(voice::reset)
+        if (result.text?.isSuccess == true) editorText = ""
+        if (result.ink?.isSuccess == true) inkPage = null
+        closing = null
+        busy = false
+        if (result.failed) {
+            voiceStatus = "Capture could not be saved."
+            Toast.makeText(applicationContext, voiceStatus, Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(applicationContext, "Saved", Toast.LENGTH_SHORT).show()
             finish()
         }
     }
 
-    private fun saveInkNote(page: InkPage) {
-        lifecycleScope.launch {
-            val relativePath = withContext(Dispatchers.IO) { InkRenderer.render(applicationContext, page) }
-            withContext(Dispatchers.IO) {
-                NoteRepository.saveAttachment(applicationContext, "ink", relativePath, source = "ink")
-            }
-            Toast.makeText(applicationContext, "Ink note saved", Toast.LENGTH_SHORT).show()
-            finish()
-        }
-    }
-
-    private fun cancelRecording() {
-        val r = recorder
-        recorder = null
-        isRecording = false
-        voiceStatus = ""
-        lifecycleScope.launch(Dispatchers.IO) { r?.cancel() }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (isRecording) {
-            val r = recorder
-            recorder = null
-            isRecording = false
-            lifecycleScope.launch(Dispatchers.IO) { r?.cancel() }
-        }
-        // A stopped recording left without a choice is kept as pending.
-        // Synchronous on purpose (see MainActivity): an async write could be
-        // lost when the process dies right after onDestroy.
-        val file = pendingVoiceFile
-        pendingVoiceFile = null
-        if (file != null && file.exists()) {
-            runBlocking {
-                withContext(Dispatchers.IO) {
-                    NoteRepository.saveAttachment(
-                        applicationContext, "voice",
-                        VoiceRecorder.relativePath(applicationContext, file),
-                        source = "android_lockscreen",
-                        transcribeState = "pending",
-                    )
-                }
-            }
-        }
+    override fun onStop() {
+        super.onStop()
+        val write = beginClose() ?: return
+        // Commit locally before the background Activity can be reclaimed.
+        completeClose(write, runBlocking { write.await() })
     }
 }

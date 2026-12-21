@@ -45,6 +45,7 @@ class DeliveryWorker(appContext: Context, params: WorkerParameters) :
             val remaining = mutableListOf<String>()
             val errors = mutableListOf<String>()
             for (name in targets) {
+                if (dao.byId(note.id) == null) break
                 val connection = config.connection(name)
                 val failure = if (connection == null) {
                     RuntimeException("routing points to connection '$name' which is not defined")

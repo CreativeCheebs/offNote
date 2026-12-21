@@ -10,6 +10,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 /**
  * Renders ink strokes (captured in shared-ui) into a PNG in the app's
@@ -46,7 +47,7 @@ object InkRenderer {
         dir.mkdirs()
         val fmt = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("UTC")
-        val file = File(dir, "offnote-${fmt.format(Date())}.png")
+        val file = File(dir, "offnote-${fmt.format(Date())}-${UUID.randomUUID()}.png")
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
         return file.relativeTo(context.filesDir).invariantSeparatorsPath

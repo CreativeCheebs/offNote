@@ -49,8 +49,8 @@ android {
         applicationId = "com.offnote.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.10.1"
+        versionCode = 19
+        versionName = "1.12.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

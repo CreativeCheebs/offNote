@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.12.0
+
+- Add one-tap voice, text and stylus widgets alongside Quick note.
+- Save recordings automatically using the chosen transcription settings.
+- Keep quick captures when the capture screen closes.
+- Remove saved notes from this phone through the Notes screen.
+
+## 1.11.0 (included in 1.12.0)
+
+- Write on an open page with highlighted tags and labeled Ink, Voice and Save buttons.
+- Switch between a date-grouped grid and timeline, or tap a tag to filter notes.
+- Save a quick thought directly from Notes.
+- See recording length and progress during playback.
+- Find phone and delivery preferences in separate Settings groups.
+
 ## 1.10.1
 
 - Delivery errors now say in plain words when an address uses http:// (the phone only sends over https://) or cannot be reached.

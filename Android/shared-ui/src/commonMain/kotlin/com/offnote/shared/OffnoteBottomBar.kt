@@ -1,11 +1,12 @@
 package com.offnote.shared
 
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
@@ -46,17 +47,18 @@ fun OffnoteBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     NavigationBar(
-        modifier = modifier.height(64.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.windowInsetsPadding(windowInsets)
+            .heightIn(max = 64.dp + 28.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         tonalElevation = 0.dp,
-        windowInsets = windowInsets,
+        windowInsets = WindowInsets(0),
     ) {
         NavigationBarItem(
             selected = false,
@@ -75,7 +77,7 @@ fun OffnoteBottomBar(
                             Badge(containerColor = MaterialTheme.colorScheme.tertiary, modifier = Modifier.offset(x = 3.dp).size(8.dp))
                         }
                     },
-                ) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }
+                ) { Icon(OffnoteIcons.Note, contentDescription = null) }
             },
             label = { Text("Notes") },
             colors = colors,

@@ -1,8 +1,10 @@
 package com.offnote.app
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,10 +23,10 @@ object NoteRepository {
         return fmt.format(Date())
     }
 
-    suspend fun save(context: Context, text: String, source: String = "android") {
+    suspend fun save(context: Context, text: String, source: String = "android", draftId: Long? = null) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        saveResolved(context, trimmed, source, TagRouter.extractTags(trimmed))
+        saveResolved(context, trimmed, source, TagRouter.extractTags(trimmed), draftId)
     }
 
     /**
@@ -67,21 +69,34 @@ object NoteRepository {
     }
 
     /** Shared text-save path once tags are known. */
-    private suspend fun saveResolved(context: Context, trimmed: String, source: String, tags: List<String>) {
+    private suspend fun saveResolved(
+        context: Context,
+        trimmed: String,
+        source: String,
+        tags: List<String>,
+        draftId: Long?,
+    ) {
         val config = ConfigStore.load(context)
         val targets = TagRouter.resolveTargets(config, tags)
 
-        val dao = NoteDatabase.get(context).noteDao()
-        dao.insert(
-            NoteEntity(
-                createdAt = nowIso(),
-                data = trimmed,
-                tags = tags.joinToString(","),
-                targets = targets.joinToString(","),
-                source = source,
-                uuid = newUuid(),
-            ),
+        val db = NoteDatabase.get(context)
+        val dao = db.noteDao()
+        val note = NoteEntity(
+            createdAt = nowIso(),
+            data = trimmed,
+            tags = tags.joinToString(","),
+            targets = targets.joinToString(","),
+            source = source,
+            uuid = newUuid(),
         )
+        if (draftId == null) {
+            dao.insert(note)
+        } else {
+            db.withTransaction {
+                dao.insert(note)
+                dao.deleteDraft(draftId)
+            }
+        }
 
         WorkManager.getInstance(context).enqueue(
             OneTimeWorkRequestBuilder<DeliveryWorker>().build(),
@@ -133,8 +148,22 @@ object NoteRepository {
     suspend fun latestDraft(context: Context): NoteEntity? =
         NoteDatabase.get(context).noteDao().latestDraft()
 
-    /** Removes the draft row after its text was saved as a real note. */
-    suspend fun clearDraft(context: Context, draftId: Long) {
-        NoteDatabase.get(context).noteDao().deleteDraft(draftId)
+    suspend fun removeLocally(context: Context, id: Long) {
+        val db = NoteDatabase.get(context)
+        val dao = db.noteDao()
+        val orphan = db.withTransaction {
+            val note = dao.byId(id) ?: return@withTransaction null
+            if (note.draft) return@withTransaction null
+            dao.removeLocally(id)
+            val folder = when (note.kind) {
+                "voice" -> "audio"
+                "ink" -> "ink"
+                else -> return@withTransaction null
+            }
+            if (note.data.isBlank() || dao.hasAttachmentReference(note.data)) return@withTransaction null
+            val allowed = File(context.filesDir, folder).canonicalFile
+            File(context.filesDir, note.data).canonicalFile.takeIf { it.parentFile == allowed }
+        }
+        orphan?.delete()
     }
 }

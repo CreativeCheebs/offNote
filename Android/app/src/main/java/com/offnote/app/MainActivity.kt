@@ -11,20 +11,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.offnote.shared.CaptureScreen
 import com.offnote.shared.InkPage
-import com.offnote.shared.VoiceSaveChoice
-import com.offnote.shared.VoiceSaveChoiceDialog
 import com.offnote.shared.settings.AppearancePrefs
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -49,13 +50,12 @@ class MainActivity : ComponentActivity() {
     // Voice recording state (Compose-visible).
     private var micGranted by mutableStateOf(false)
     private var isRecording by mutableStateOf(false)
-    private var recorder: VoiceRecorder? = null
+    private val voice by lazy { VoiceCapture(this, "android_app") }
+    private var voiceBusy by mutableStateOf(false)
     private var voiceStatus by mutableStateOf("")
-    // A stopped recording waiting for the save choice (Settings "ask every
-    // time", or the default while it loads). Dismissing the dialog keeps the
-    // audio queued for later - never dropped.
-    private var pendingVoiceFile by mutableStateOf<File?>(null)
-    private var transcriptionReady by mutableStateOf(false)
+    private var inkPage: InkPage? = null
+    private var inkRevision by mutableStateOf(0)
+    private var inkWrite by mutableStateOf<Deferred<Result<Unit>>?>(null)
     // Tags with a routing rule: the "Saved" pill names a tag only if it routes.
     private var routedTags by mutableStateOf(emptySet<String>())
 
@@ -107,22 +107,23 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             OffnoteAppTheme {
+                val time by produceState(initialValue = "") {
+                    while (true) {
+                        val now = java.util.Date()
+                        val day = java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(now)
+                        val clock = android.text.format.DateFormat.getTimeFormat(this@MainActivity).format(now)
+                        value = "$day  ·  $clock"
+                        delay(60_000L - now.time % 60_000L)
+                    }
+                }
                 CaptureScreen(
+                    dateLabel = time,
                     // Delivery status lives in Settings, Delivery log now.
                     focusToken = focusToken,
                     isTagRouted = { it in routedTags },
                     initialText = editorText,
                     onTextChange = { editorText = it },
-                    onSave = { text ->
-                        lifecycleScope.launch {
-                            NoteRepository.save(applicationContext, text, source = "android_app")
-                            // The draft (if any) was promoted to a real note.
-                            draftId?.let { NoteRepository.clearDraft(applicationContext, it) }
-                            draftId = null
-                            editorText = ""
-                        }
-                        true
-                    },
+                    onSave = ::saveText,
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                     onOutbox = {
                         // Opened from the list (Open app to: Notes): go back to
@@ -144,39 +145,17 @@ class MainActivity : ComponentActivity() {
                         } else micGranted = true
                     },
                     onVoiceStart = { startRecording() },
-                    onVoiceStop = { stopRecordingToPending() },
-                    onVoiceCancel = {
-                        lifecycleScope.launch(Dispatchers.IO) { recorder?.cancel() }
-                        recorder = null
-                        isRecording = false
-                        voiceStatus = ""
-                    },
+                    onVoiceStop = { stopRecording() },
                     isRecording = isRecording,
-                    amplitudeProvider = {
-                        val r = recorder
-                        if (r != null) {
-                            r.pollAmplitude()
-                            r.amplitude
-                        } else 0f
-                    },
+                    captureBusy = voiceBusy || inkWrite != null,
+                    amplitudeProvider = voice::amplitude,
                     // Ink mode
-                    onInkDone = { page -> saveInkNote(page) },
+                    onInkChange = { inkPage = it },
+                    onInkDone = { page -> inkPage = page; saveInkNote() },
+                    onInkClose = { saveInkNote() },
+                    inkRevision = inkRevision,
                     stylusEraseDown = stylusTracker.eraseDown,
                 )
-                pendingVoiceFile?.let { file ->
-                    VoiceSaveChoiceDialog(
-                        serviceConfigured = transcriptionReady,
-                        onChoice = { choice ->
-                            pendingVoiceFile = null
-                            lifecycleScope.launch {
-                                val config = withContext(Dispatchers.IO) {
-                                    ConfigStore.load(applicationContext)
-                                }
-                                saveVoiceNote(file, config, choice)
-                            }
-                        },
-                    )
-                }
             }
         }
     }
@@ -199,121 +178,80 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------- voice
 
+    private fun saveText(text: String): Boolean {
+        val previousDraft = draftId
+        val result = runBlocking {
+            withContext(Dispatchers.IO) {
+                runCatching { NoteRepository.save(applicationContext, text, "android_app", previousDraft) }
+            }
+        }
+        if (result.isFailure) {
+            voiceStatus = "The note could not be saved."
+            return false
+        }
+        draftId = null
+        editorText = ""
+        voiceStatus = ""
+        return true
+    }
+
     private fun refreshMicPermission() {
         micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
     }
 
     private fun startRecording() {
-        if (isRecording) return
+        if (voice.active) return
         voiceStatus = ""
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val config = ConfigStore.load(applicationContext)
-                val r = VoiceRecorder(applicationContext)
-                r.start(AudioQuality.fromName(config.transcription.audioQuality))
-                recorder = r
-                isRecording = true
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    voiceStatus = "Recording could not start: ${e.message ?: "unknown error"}"
-                }
-            }
+        voiceBusy = true
+        lifecycleScope.launch {
+            val result = voice.start()
+            if (!voiceBusy || isFinishing) return@launch
+            voiceBusy = false
+            isRecording = result.isSuccess
+            if (result.isFailure) voiceStatus = "Recording could not start. Check microphone access and try again."
         }
     }
 
-    /**
-     * Stop, then save per the transcription mode: "now" and "later" queue
-     * the audio row as pending (transcription happens in [TranscribeWorker],
-     * immediately for "now"), "never" keeps audio only, and "ask" raises the
-     * save-choice dialog. Nothing here touches the network - capture never
-     * waits on it.
-     */
-    private fun stopRecordingToPending() {
-        val r = recorder
-        recorder = null
+    private fun stopRecording() {
+        val write = voice.finish() ?: return
         isRecording = false
-        if (r == null) return
-
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                runCatching { r.stop() }.getOrNull()
-            }
-            if (file == null || !file.exists()) {
-                voiceStatus = "The recording could not be saved."
-                return@launch
-            }
-            val config = withContext(Dispatchers.IO) { ConfigStore.load(applicationContext) }
-            when (config.transcription.defaultMode) {
-                "now" -> saveVoiceNote(file, config, VoiceSaveChoice.NOW)
-                "later" -> saveVoiceNote(file, config, VoiceSaveChoice.LATER)
-                "never" -> saveVoiceNote(file, config, VoiceSaveChoice.NEVER)
-                else -> {
-                    transcriptionReady = config.transcription.enabled
-                    pendingVoiceFile = file
-                }
-            }
-        }
+        voiceBusy = true
+        lifecycleScope.launch { showVoiceResult(write, write.await()) }
     }
 
-    private fun saveVoiceNote(file: File, config: AppConfig, choice: VoiceSaveChoice) {
-        lifecycleScope.launch {
-            val transcribe = choice != VoiceSaveChoice.NEVER
-            withContext(Dispatchers.IO) {
-                NoteRepository.saveAttachment(
-                    applicationContext, "voice",
-                    VoiceRecorder.relativePath(applicationContext, file),
-                    source = "android_app",
-                    transcribeState = if (transcribe) "pending" else "none",
-                )
-                if (choice == VoiceSaveChoice.NOW) TranscribeWorker.enqueue(applicationContext)
-            }
-            voiceStatus = ""
-            val message = when {
-                !transcribe -> "Voice note saved"
-                !config.transcription.enabled ->
-                    "Voice note saved. Set up transcription to write down words."
-                choice == VoiceSaveChoice.NOW -> "Voice note saved. Writing down words..."
-                else -> "Voice note saved. Words will be written down later."
-            }
-            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /**
-     * A stopped recording left without a choice (for example the activity is
-     * torn down while the dialog is open) is kept as pending, never dropped.
-     * Runs synchronously: after onDestroy returns the process can be killed,
-     * and an async write could be lost. The insert is local and tiny, so the
-     * brief main-thread block beats an ANR-safe but losable write.
-     */
-    fun salvagePendingVoiceFile(source: String) {
-        val file = pendingVoiceFile ?: return
-        pendingVoiceFile = null
-        if (!file.exists()) return
-        runBlocking {
-            withContext(Dispatchers.IO) {
-                NoteRepository.saveAttachment(
-                    applicationContext, "voice",
-                    VoiceRecorder.relativePath(applicationContext, file),
-                    source = source,
-                    transcribeState = "pending",
-                )
-            }
-        }
+    private fun showVoiceResult(write: Deferred<*>, result: Result<*>) {
+        if (!voice.reset(write)) return
+        isRecording = false
+        voiceBusy = false
+        voiceStatus = if (result.isFailure) "Capture could not be saved." else ""
+        val message = if (result.isSuccess) "Voice note saved" else voiceStatus
+        Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
     }
 
     // --------------------------------------------------------------- ink
 
-    private fun saveInkNote(page: InkPage) {
-        lifecycleScope.launch {
-            val relativePath = withContext(Dispatchers.IO) { InkRenderer.render(applicationContext, page) }
-            // Ink pages have no text; routing falls back to the default
-            // connection (or stays phone-only without one).
-            withContext(Dispatchers.IO) {
-                NoteRepository.saveAttachment(applicationContext, "ink", relativePath, source = "ink")
-            }
+    private fun saveInkNote() {
+        val write = beginInkSave() ?: return
+        lifecycleScope.launch { completeInkSave(write, write.await()) }
+    }
+
+    private fun beginInkSave(): Deferred<Result<Unit>>? {
+        inkWrite?.let { return it }
+        val page = inkPage ?: return null
+        val app = applicationContext
+        return captureWrites.async { runCatching { saveInk(app, page) } }.also { inkWrite = it }
+    }
+
+    private fun completeInkSave(write: Deferred<Result<Unit>>, result: Result<Unit>) {
+        if (inkWrite !== write) return
+        inkWrite = null
+        if (result.isSuccess) {
+            inkPage = null
+            inkRevision++
             Toast.makeText(applicationContext, "Ink note saved", Toast.LENGTH_SHORT).show()
+        } else {
+            voiceStatus = "Drawing could not be saved."
         }
     }
 
@@ -326,21 +264,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (forwarded) return
+        beginInkSave()?.let { write -> completeInkSave(write, runBlocking { write.await() }) }
+        voice.finish()?.let { write -> showVoiceResult(write, runBlocking { write.await() }) }
         val previous = draftId
         draftId = runBlocking { withContext(Dispatchers.IO) { NoteRepository.persistDraft(applicationContext, editorText, previous) } }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (forwarded) return
-        // Never leave a recorder holding the microphone after teardown.
-        if (isRecording) {
-            val r = recorder
-            recorder = null
-            isRecording = false
-            lifecycleScope.launch(Dispatchers.IO) { r?.cancel() }
-        }
-        salvagePendingVoiceFile("android_app")
     }
 
     /**

@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -110,6 +109,9 @@ const val PEN_MAX_WIDTH_DP = 12f
 @Composable
 fun InkCanvas(
     onDone: (InkPage) -> Unit,
+    onPageChange: (InkPage?) -> Unit = {},
+    showClear: Boolean = true,
+    saving: Boolean = false,
     stylusEraseDown: Boolean = false,
     pen: PenSettings = PenSettings(),
     onPenChange: (PenSettings) -> Unit = {},
@@ -148,6 +150,14 @@ fun InkCanvas(
             val viewportHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
             val pageWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
             if (pageHeightPx < 0) pageHeightPx = viewportHeightPx
+            fun page(): InkPage? {
+                val committed = strokes.toList()
+                val active = current.value?.takeIf { it.points.size >= 2 }
+                val visible = if (active == null) committed else committed + active
+                if (visible.isEmpty()) return null
+                return InkPage(visible, pageWidthPx, pageHeightPx, background.toArgbLong())
+            }
+            val publishPage = rememberUpdatedState { onPageChange(page()) }
 
             Box(
                 Modifier
@@ -161,7 +171,8 @@ fun InkCanvas(
                         // The canvas holds the full page; the window shows a
                         // scrollOffset slice of it (manual scroll).
                         .offset { IntOffset(0, -scrollOffset.roundToInt()) }
-                        .pointerInput(Unit) {
+                        .pointerInput(saving) {
+                            if (saving) return@pointerInput
                             awaitEachGesture {
                                 fun isStylus(t: PointerType) = t == PointerType.Stylus || t == PointerType.Eraser
                                 fun maxScroll(): Float = (pageHeightPx - viewportHeightPx).coerceAtLeast(0f)
@@ -265,12 +276,15 @@ fun InkCanvas(
 
                                 val down = awaitFirstDown()
                                 process(listOf(down))
+                                if (usedStylus) publishPage.value()
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     process(event.changes)
+                                    if (usedStylus) publishPage.value()
                                     if (event.changes.none { it.pressed }) break
                                 }
                                 commitStroke()
+                                if (usedStylus) publishPage.value()
                                 // A plain finger tap/drag: remind that ink needs a stylus.
                                 if (!usedStylus && !scrolled && !isStylus(down.type)) fingerHint = true
                             }
@@ -394,15 +408,17 @@ fun InkCanvas(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.material3.TextButton(
-                    onClick = { strokes.removeLastOrNull() },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                ) { Text("Undo", maxLines = 1) }
-                androidx.compose.material3.TextButton(
-                    onClick = { strokes.clear() },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                ) { Text("Clear", maxLines = 1) }
+                if (showClear) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { strokes.removeLastOrNull(); publishPage.value() },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    ) { Text("Undo", maxLines = 1) }
+                    androidx.compose.material3.TextButton(
+                        onClick = { strokes.clear(); publishPage.value() },
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    ) { Text("Clear", maxLines = 1) }
+                }
                 if (stylusEraseDown) {
                     // Barrel button held: this end of the gesture is erasing.
                     Text(
@@ -415,18 +431,8 @@ fun InkCanvas(
                 }
                 Spacer(Modifier.width(2.dp))
                 androidx.compose.material3.Button(
-                    onClick = {
-                        if (strokes.isNotEmpty()) {
-                            onDone(
-                                InkPage(
-                                    strokes = strokes.toList(),
-                                    widthPx = pageWidthPx,
-                                    heightPx = pageHeightPx,
-                                    backgroundArgb = background.toArgbLong(),
-                                ),
-                            )
-                        }
-                    },
+                    onClick = { page()?.let(onDone) },
+                    enabled = !saving && strokes.isNotEmpty(),
                     modifier = Modifier.widthIn(min = 76.dp),
                 ) { Text("Done", maxLines = 1) }
             }
@@ -460,55 +466,13 @@ private fun DrawScope.drawInk(strokes: List<InkStroke>) {
 private fun Color.toArgbLong(): Long = this.toArgb().toLong() and 0xFFFF_FFFFL
 
 /**
- * What to do with a stopped recording, picked in [VoiceSaveChoiceDialog]
- * or skipped when Settings names a default. "later" and "now" both queue
- * the row as pending; "now" additionally kicks the transcriber right away.
- */
-enum class VoiceSaveChoice { NOW, LATER, NEVER }
-
-/**
- * After Stop: write the words down now, keep the audio and do it later, or
- * keep audio only. Dismissing (back, tap outside) keeps the audio queued for
- * later - a stopped recording is never dropped by accident.
- */
-@Composable
-fun VoiceSaveChoiceDialog(
-    serviceConfigured: Boolean,
-    onChoice: (VoiceSaveChoice) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = { onChoice(VoiceSaveChoice.LATER) },
-        title = { Text("Recording stopped") },
-        text = {
-            Text(
-                if (serviceConfigured) "Write down the words now, or keep the audio and do it later?"
-                else "No transcription service is set up yet. Keeping the audio - the words can be written down once one is.",
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onChoice(VoiceSaveChoice.NOW) },
-                enabled = serviceConfigured,
-            ) { Text("Write words now") }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onChoice(VoiceSaveChoice.NEVER) }) { Text("Audio only") }
-                TextButton(onClick = { onChoice(VoiceSaveChoice.LATER) }) { Text("Save audio") }
-            }
-        },
-    )
-}
-
-/**
  * Voice recording panel: timer, live waveform (bars = real microphone
- * amplitude, polled ~10x/second), stop and cancel.
+ * amplitude, polled ~10x/second), and a single stop-and-save action.
  */
 @Composable
 fun VoiceRecordingPanel(
     amplitudeProvider: () -> Float,
     onStop: () -> Unit,
-    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val amplitudes = remember { mutableStateListOf<Float>() }
@@ -562,7 +526,7 @@ fun VoiceRecordingPanel(
 
             val mm = (elapsedSeconds / 60).toString().padStart(2, '0')
             val ss = (elapsedSeconds % 60).toString().padStart(2, '0')
-            Text("$mm:$ss", style = MaterialTheme.typography.headlineMedium)
+            Text("$mm:$ss", style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
 
             // Live waveform: the last few seconds of microphone loudness.
             Canvas(
@@ -592,22 +556,15 @@ fun VoiceRecordingPanel(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.OutlinedButton(
-                    onClick = onCancel,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.height(48.dp),
-                ) { Text("Cancel") }
-                androidx.compose.material3.Button(
-                    onClick = onStop,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = errorColor,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    modifier = Modifier.height(56.dp),
-                ) { Text("Stop") }
-            }
+            androidx.compose.material3.Button(
+                onClick = onStop,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = errorColor,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Stop & save") }
         }
     }
 }

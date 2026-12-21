@@ -12,9 +12,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -22,6 +22,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -32,20 +35,21 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import com.offnote.shared.settings.AppearancePrefs
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
+import com.offnote.shared.settings.AppearancePrefs
 import com.offnote.shared.settings.ConnectionTypes
+import com.offnote.shared.settings.RecordingMode
 import com.offnote.shared.settings.SettingsLogic
 import com.offnote.shared.settings.SettingsState
 import com.offnote.shared.settings.SettingsYaml
 import com.offnote.shared.settings.UiConnection
 import com.offnote.shared.settings.UiRule
 import com.offnote.shared.settings.UiTranscription
+import kotlinx.coroutines.delay
 
 /**
- * Settings in collapsible groups, most used first: Account & sync,
- * Appearance, AFFiNE, Tags, Voice to text, Lock screen, More. Config-backed
+ * Settings are grouped into Your phone and Capture & delivery. Config-backed
  * items (everything but Appearance) go through the Save/Discard flow; the
  * host validates/accepts via [onSave], runs the test note via [onTestNote]
  * and owns the YAML import/export pickers. Appearance is a device preference
@@ -166,7 +170,12 @@ fun SettingsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Settings")
+                        Text(
+                            "Settings",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() },
+                        )
                         if (dirty) {
                             Text(
                                 "Unsaved changes",
@@ -178,23 +187,26 @@ fun SettingsScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (dirty) confirmDiscard = true else onBack() }) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(SettingsIcons.Back, contentDescription = "Back")
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             LazyColumn(
                 Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                // ------------------------------------------- account & sync
-                item {
+                item(key = "your-phone") { SettingsGroup("Your phone") }
+
+                item(key = "account") {
                     SettingsSection(
                         title = "Account & sync",
-                        helper = if (sync.signedIn) "Signed in as ${sync.username}." else "Sign in to see your notes on every device.",
+                        icon = SettingsIcons.Person,
+                        helper = if (sync.signedIn) "Signed in as ${sync.username}" else "Sign in to sync across devices",
                         expanded = "account" in open,
                         onToggle = { toggle("account") },
                     ) {
@@ -303,13 +315,13 @@ fun SettingsScreen(
                     }
                 }
 
-                // ---------------------------------------------- appearance
                 // Saved on this phone straight away; not part of the config.
                 if (appearance != null) {
-                    item {
+                    item(key = "appearance") {
                         SettingsSection(
                             title = "Appearance",
-                            helper = "${AppearancePrefs.themeLabel(appearance.theme)} theme · opens to ${AppearancePrefs.openAppToLabel(appearance.openAppTo)}",
+                            icon = SettingsIcons.Theme,
+                            helper = "${AppearancePrefs.themeLabel(appearance.theme)} theme · Opens to ${AppearancePrefs.openAppToLabel(appearance.openAppTo)}",
                             expanded = "appearance" in open,
                             onToggle = { toggle("appearance") },
                         ) {
@@ -335,15 +347,140 @@ fun SettingsScreen(
                     }
                 }
 
-                // -------------------------------------------------- AFFiNE
-                item {
+                if (onLockscreenCheck != null) {
+                    item(key = "lock") {
+                        SettingsSection(
+                            title = "Lock screen",
+                            icon = SettingsIcons.Lock,
+                            helper = "Capture without unlocking",
+                            expanded = "lock" in open,
+                            onToggle = { toggle("lock") },
+                        ) {
+                            HelperText("On the lock screen, pull down the notifications and reply to the Offnote one.")
+                            OutlinedButton(
+                                onClick = { lockscreenStatus = onLockscreenCheck() },
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                shape = CircleShape,
+                            ) { Text("Check it works") }
+                            if (lockscreenStatus.isNotBlank()) HelperText(lockscreenStatus)
+                        }
+                    }
+                }
+
+                item(key = "capture-delivery") {
+                    SettingsGroup("Capture & delivery", Modifier.padding(top = 10.dp))
+                }
+
+                item(key = "voice") {
+                    SettingsSection(
+                        title = "Voice to text",
+                        icon = OffnoteIcons.Mic,
+                        helper = if (state.transcription.baseUrl.isBlank()) {
+                            "Off · Keep recordings as audio"
+                        } else {
+                            "On · Recordings can be transcribed"
+                        },
+                        expanded = "voice" in open,
+                        onToggle = { toggle("voice") },
+                    ) {
+                        HelperText("Optional. Any OpenAI-compatible speech-to-text service. Leave empty to keep audio only.")
+                        OutlinedTextField(
+                            value = state.transcription.baseUrl,
+                            onValueChange = { raw ->
+                                edit { s -> s.copy(transcription = s.transcription.copy(baseUrl = raw.trim())) }
+                            },
+                            label = { Text("Service address") },
+                            placeholder = { Text("https://api.openai.com/v1") },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.small,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = state.transcription.apiKey,
+                            onValueChange = { raw ->
+                                edit { s -> s.copy(transcription = s.transcription.copy(apiKey = raw)) }
+                            },
+                            label = { Text("API key") },
+                            isError = state.transcription.apiKey.isNotBlank() && !SettingsLogic.isTokenValid(state.transcription.apiKey),
+                            singleLine = true,
+                            visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                TextButton(onClick = { showApiKey = !showApiKey }) {
+                                    Text(if (showApiKey) "Hide" else "Show")
+                                }
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = state.transcription.model,
+                            onValueChange = { raw ->
+                                edit { s -> s.copy(transcription = s.transcription.copy(model = raw.trim())) }
+                            },
+                            label = { Text("Model") },
+                            placeholder = { Text("whisper-1") },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (onTestTranscription != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OutlinedButton(
+                                    enabled = !voiceTestRunning && state.transcription.baseUrl.isNotBlank(),
+                                    onClick = {
+                                        voiceTestRunning = true
+                                        voiceTestResult = "Testing..."
+                                        onTestTranscription(state.transcription) { msg ->
+                                            voiceTestResult = msg
+                                            voiceTestRunning = false
+                                        }
+                                    },
+                                ) { Text("Test") }
+                                if (voiceTestResult.isNotEmpty()) {
+                                    Text(
+                                        voiceTestResult,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            "Recording",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        DropdownField(
+                            label = "When I stop a recording",
+                            value = transcribeModeLabel(RecordingMode.fromName(state.transcription.defaultMode).name.lowercase()),
+                            options = transcribeModeOptions.map { it.first },
+                            labelOf = { transcribeModeLabel(it) },
+                            onSelect = { mode -> edit { s -> s.copy(transcription = s.transcription.copy(defaultMode = mode)) } },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DropdownField(
+                            label = "Recording quality",
+                            value = audioQualityLabel(state.transcription.audioQuality),
+                            options = audioQualityOptions.map { it.first },
+                            labelOf = { audioQualityLabel(it) },
+                            onSelect = { quality -> edit { s -> s.copy(transcription = s.transcription.copy(audioQuality = quality)) } },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        HelperText("Compact is about 0.4 MB a minute, Standard 0.7, High 1. Higher helps when words are misheard.")
+                    }
+                }
+
+                item(key = "destinations") {
                     val affineCount = state.connections.count { it.type == ConnectionTypes.AFFINE }
                     SettingsSection(
                         title = "Destinations",
+                        icon = SettingsIcons.Send,
                         helper = when (affineCount) {
-                            0 -> "Not connected yet."
-                            1 -> "1 connection."
-                            else -> "$affineCount connections."
+                            0 -> "Not connected yet"
+                            1 -> "1 connection"
+                            else -> "$affineCount connections"
                         },
                         expanded = "affine" in open,
                         onToggle = { toggle("affine") },
@@ -437,12 +574,12 @@ fun SettingsScreen(
                     }
                 }
 
-                // ---------------------------------------------------- tags
-                item {
+                item(key = "tags") {
                     val nameLabel = { name: String -> SettingsLogic.choiceLabel(state.connections, name) }
                     SettingsSection(
                         title = "Tags",
-                        helper = "Type #tags in a note to choose where it goes.",
+                        icon = OffnoteIcons.Tag,
+                        helper = "Choose where tagged notes go",
                         expanded = "tags" in open,
                         onToggle = { toggle("tags") },
                     ) {
@@ -518,128 +655,11 @@ fun SettingsScreen(
                     }
                 }
 
-                // ------------------------------------------- voice to text
-                item {
-                    SettingsSection(
-                        title = "Voice to text",
-                        helper = if (state.transcription.baseUrl.isBlank()) "Off. Recordings stay as audio." else "On. Recordings are written down as text.",
-                        expanded = "voice" in open,
-                        onToggle = { toggle("voice") },
-                    ) {
-                        HelperText("Optional. Any OpenAI-compatible speech-to-text service. Leave empty to keep audio only.")
-                        OutlinedTextField(
-                            value = state.transcription.baseUrl,
-                            onValueChange = { raw ->
-                                edit { s -> s.copy(transcription = s.transcription.copy(baseUrl = raw.trim())) }
-                            },
-                            label = { Text("Service address") },
-                            placeholder = { Text("https://api.openai.com/v1") },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.small,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = state.transcription.apiKey,
-                            onValueChange = { raw ->
-                                edit { s -> s.copy(transcription = s.transcription.copy(apiKey = raw)) }
-                            },
-                            label = { Text("API key") },
-                            isError = state.transcription.apiKey.isNotBlank() && !SettingsLogic.isTokenValid(state.transcription.apiKey),
-                            singleLine = true,
-                            visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                TextButton(onClick = { showApiKey = !showApiKey }) {
-                                    Text(if (showApiKey) "Hide" else "Show")
-                                }
-                            },
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = state.transcription.model,
-                            onValueChange = { raw ->
-                                edit { s -> s.copy(transcription = s.transcription.copy(model = raw.trim())) }
-                            },
-                            label = { Text("Model") },
-                            placeholder = { Text("whisper-1") },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (onTestTranscription != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                OutlinedButton(
-                                    enabled = !voiceTestRunning && state.transcription.baseUrl.isNotBlank(),
-                                    onClick = {
-                                        voiceTestRunning = true
-                                        voiceTestResult = "Testing..."
-                                        onTestTranscription(state.transcription) { msg ->
-                                            voiceTestResult = msg
-                                            voiceTestRunning = false
-                                        }
-                                    },
-                                ) { Text("Test") }
-                                if (voiceTestResult.isNotEmpty()) {
-                                    Text(
-                                        voiceTestResult,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                                    )
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            "Recording",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        DropdownField(
-                            label = "When I stop a recording",
-                            value = transcribeModeLabel(state.transcription.defaultMode),
-                            options = transcribeModeOptions.map { it.first },
-                            labelOf = { transcribeModeLabel(it) },
-                            onSelect = { mode -> edit { s -> s.copy(transcription = s.transcription.copy(defaultMode = mode)) } },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        DropdownField(
-                            label = "Recording quality",
-                            value = audioQualityLabel(state.transcription.audioQuality),
-                            options = audioQualityOptions.map { it.first },
-                            labelOf = { audioQualityLabel(it) },
-                            onSelect = { quality -> edit { s -> s.copy(transcription = s.transcription.copy(audioQuality = quality)) } },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        HelperText("Compact is about 0.4 MB a minute, Standard 0.7, High 1. Higher helps when words are misheard.")
-                    }
-                }
-
-                // --------------------------------------------- lock screen
-                if (onLockscreenCheck != null) {
-                    item {
-                        SettingsSection(
-                            title = "Lock screen",
-                            helper = "Write a note without unlocking.",
-                            expanded = "lock" in open,
-                            onToggle = { toggle("lock") },
-                        ) {
-                            HelperText("On the lock screen, pull down the notifications and reply to the Offnote one.")
-                            OutlinedButton(
-                                onClick = { lockscreenStatus = onLockscreenCheck() },
-                                modifier = Modifier.fillMaxWidth().height(44.dp),
-                                shape = CircleShape,
-                            ) { Text("Check it works") }
-                            if (lockscreenStatus.isNotBlank()) HelperText(lockscreenStatus)
-                        }
-                    }
-                }
-
-                // ---------------------------------------------------- more
-                item {
+                item(key = "more") {
                     SettingsSection(
                         title = "More",
-                        helper = deliveryLogHint.ifBlank { "Delivery log, backup and about." },
+                        icon = SettingsIcons.More,
+                        helper = deliveryLogHint.ifBlank { "Delivery log, backup and about" },
                         expanded = "more" in open,
                         onToggle = { toggle("more") },
                     ) {
@@ -765,7 +785,6 @@ fun SettingsScreen(
 
 /** Value-to-label pairs for the "when I stop a recording" dropdown. */
 private val transcribeModeOptions = listOf(
-    "ask" to "Ask every time",
     "now" to "Write down words right away",
     "later" to "Save audio, write words later",
     "never" to "Audio only, never write words",
@@ -803,39 +822,73 @@ data class UiAppearance(
     val themeOptions: List<String> = AppearancePrefs.THEMES - AppearancePrefs.THEME_WALLPAPER,
 )
 
+@Composable
+private fun SettingsGroup(title: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() },
+        )
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
 /** One collapsible group: a title, one short helper line, and its content when open. */
 @Composable
 private fun SettingsSection(
     title: String,
+    icon: ImageVector,
     helper: String,
     expanded: Boolean,
     onToggle: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = cardBorder(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = 76.dp)
                 .clickable(onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
                 .semantics(mergeDescendants = true) {
                     heading()
                     stateDescription = if (expanded) "expanded" else "collapsed"
                 }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Box(Modifier.size(37.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+            }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(helper, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    helper,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Icon(
-                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                SettingsIcons.Down,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp).rotate(if (expanded) 180f else 0f),
             )
         }
         AnimatedVisibility(visible = expanded) {

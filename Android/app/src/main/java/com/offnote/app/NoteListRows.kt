@@ -68,6 +68,7 @@ object NoteListRows {
                     statusDetail = NoteTimeLabels.statusDetail(note.draft, note.error, note.processed, note.targets),
                     delivered = note.processed,
                     dayLabel = NoteTimeLabels.dayLabel(note.createdAt, today, zone),
+                    shortDate = NoteTimeLabels.shortDate(note.createdAt, today, zone),
                     timeLabel = NoteTimeLabels.timeLabel(note.createdAt, zone, is24Hour),
                     failed = note.error != null,
                     draft = note.draft,

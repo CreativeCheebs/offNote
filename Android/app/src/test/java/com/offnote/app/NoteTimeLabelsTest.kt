@@ -12,6 +12,15 @@ class NoteTimeLabelsTest {
     private val en = Locale.US
 
     @Test
+    fun shortDate_accompaniesOnlyRelativeHeadersInLocalTime() {
+        val timestamp = "2026-12-01T23:30:00Z"
+        assertEquals("1 Dec", NoteTimeLabels.shortDate(timestamp, today, utc, en))
+        assertEquals("2 Dec", NoteTimeLabels.shortDate(timestamp, today, ZoneId.of("Europe/Berlin"), en))
+        assertEquals("", NoteTimeLabels.shortDate("2026-11-21T09:30:00Z", today, utc, en))
+        assertEquals("", NoteTimeLabels.shortDate("unknown", today, utc, en))
+    }
+
+    @Test
     fun dayLabel_todayYesterdayOlder() {
         assertEquals("Today", NoteTimeLabels.dayLabel("2026-12-02T09:30:00Z", today, utc, en))
         assertEquals("Yesterday", NoteTimeLabels.dayLabel("2026-12-01T23:59:59Z", today, utc, en))

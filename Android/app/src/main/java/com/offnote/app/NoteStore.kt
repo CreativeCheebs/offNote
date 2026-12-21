@@ -61,6 +61,8 @@ data class NoteEntity(
     @ColumnInfo(name = "attachment_size") val attachmentSize: Long? = null,
     @ColumnInfo(name = "attachment_uploaded") val attachmentUploaded: Boolean = false,
     @ColumnInfo(name = "attachment_available") val attachmentAvailable: Boolean = false,
+    // Keep the UUID of a removed note so syncing cannot bring it back.
+    @ColumnInfo(name = "removed_locally", defaultValue = "0") val removedLocally: Boolean = false,
 )
 
 @Dao
@@ -69,10 +71,10 @@ interface NoteDao {
     suspend fun insert(note: NoteEntity): Long
 
     // Drafts are local-only editor state; delivery must never pick them up.
-    @Query("SELECT * FROM notes WHERE processed = 0 AND draft = 0")
+    @Query("SELECT * FROM notes WHERE processed = 0 AND draft = 0 AND removed_locally = 0")
     suspend fun pending(): List<NoteEntity>
 
-    @Query("SELECT COUNT(*) FROM notes WHERE processed = 0 AND draft = 0 AND error IS NOT NULL AND error != ''")
+    @Query("SELECT COUNT(*) FROM notes WHERE processed = 0 AND draft = 0 AND removed_locally = 0 AND error IS NOT NULL AND error != ''")
     fun failedCount(): Flow<Int>
 
     @Query("SELECT * FROM notes WHERE draft = 1 ORDER BY id DESC LIMIT 1")
@@ -84,7 +86,7 @@ interface NoteDao {
     @Query("DELETE FROM notes WHERE id = :id AND draft = 1")
     suspend fun deleteDraft(id: Long)
 
-    @Query("SELECT * FROM notes ORDER BY id DESC LIMIT :limit")
+    @Query("SELECT * FROM notes WHERE removed_locally = 0 ORDER BY id DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<NoteEntity>
 
     @Query("UPDATE notes SET processed = 1, processed_at = :processedAt, error = NULL WHERE id = :id")
@@ -102,7 +104,7 @@ interface NoteDao {
     // rows stay local: the voice note itself carries the words.
     @Query(
         "SELECT * FROM notes WHERE draft = 0 AND synced = 0 AND uuid IS NOT NULL " +
-            "AND source != 'voice_transcript' AND source != 'sync' " +
+            "AND removed_locally = 0 AND source != 'voice_transcript' AND source != 'sync' " +
             "AND (kind = 'text' OR kind = 'ink' OR (kind = 'voice' AND transcribe_state != 'pending')) " +
             "ORDER BY id LIMIT :limit",
     )
@@ -114,7 +116,7 @@ interface NoteDao {
     // Own voice/ink files still to upload. Voice only when the phone shares audio.
     @Query(
         "SELECT * FROM notes WHERE attachment_sha256 IS NOT NULL AND attachment_uploaded = 0 " +
-            "AND source != 'sync' AND data != '' " +
+            "AND removed_locally = 0 AND source != 'sync' AND data != '' " +
             "AND (kind = 'ink' OR (kind = 'voice' AND :includeVoice)) ORDER BY id LIMIT :limit",
     )
     suspend fun pendingUploads(includeVoice: Boolean, limit: Int): List<NoteEntity>
@@ -125,8 +127,18 @@ interface NoteDao {
     @Query("UPDATE notes SET attachment_available = 1 WHERE id = :id")
     suspend fun markAvailable(id: Long)
 
-    @Query("SELECT * FROM notes WHERE id = :id")
+    @Query("SELECT * FROM notes WHERE id = :id AND removed_locally = 0")
     suspend fun byId(id: Long): NoteEntity?
+
+    @Query(
+        "UPDATE notes SET removed_locally = 1, data = '', tags = '', targets = '', transcript = NULL, " +
+            "attachment_sha256 = NULL, attachment_mime = NULL, attachment_size = NULL " +
+            "WHERE id = :id AND draft = 0",
+    )
+    suspend fun removeLocally(id: Long)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE kind IN ('voice', 'ink') AND data = :path AND removed_locally = 0)")
+    suspend fun hasAttachmentReference(path: String): Boolean
 
     @Query("UPDATE notes SET synced = 1 WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<Long>)
@@ -136,18 +148,18 @@ interface NoteDao {
     suspend fun insertIgnore(note: NoteEntity): Long
 
     // Transcription queue: voice rows still waiting for their text, oldest first.
-    @Query("SELECT * FROM notes WHERE kind = 'voice' AND transcribe_state = 'pending' ORDER BY id")
+    @Query("SELECT * FROM notes WHERE kind = 'voice' AND transcribe_state = 'pending' AND removed_locally = 0 ORDER BY id")
     suspend fun pendingTranscriptions(): List<NoteEntity>
 
     @Query("UPDATE notes SET transcript = :transcript, transcribe_state = :state, transcribe_error = :error WHERE id = :id")
     suspend fun updateTranscription(id: Long, transcript: String?, state: String, error: String?)
 
     /** Failed transcriptions go back to pending so the next trigger retries them. */
-    @Query("UPDATE notes SET transcribe_state = 'pending', transcribe_error = NULL WHERE transcribe_state = 'failed'")
+    @Query("UPDATE notes SET transcribe_state = 'pending', transcribe_error = NULL WHERE transcribe_state = 'failed' AND removed_locally = 0")
     suspend fun resetFailedTranscriptions(): Int
 }
 
-@Database(entities = [NoteEntity::class], version = 6, exportSchema = true)
+@Database(entities = [NoteEntity::class], version = 7, exportSchema = true)
 abstract class NoteDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 
@@ -233,6 +245,12 @@ abstract class NoteDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN removed_locally INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile private var instance: NoteDatabase? = null
 
         fun get(context: Context): NoteDatabase =
@@ -241,7 +259,9 @@ abstract class NoteDatabase : RoomDatabase() {
                     context.applicationContext,
                     NoteDatabase::class.java,
                     "offnote.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
+                ).addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+                ).build().also { instance = it }
             }
     }
 }

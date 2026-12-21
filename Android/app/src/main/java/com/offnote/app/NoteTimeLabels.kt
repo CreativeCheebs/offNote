@@ -47,6 +47,12 @@ object NoteTimeLabels {
         return time.format(formatter(if (is24Hour) "HH:mm" else "h:mm a", locale))
     }
 
+    fun shortDate(createdAt: String, today: LocalDate, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+        val day = parse(createdAt, zone)?.toLocalDate() ?: return ""
+        if (day != today && day != today.minusDays(1)) return ""
+        return day.format(formatter("d MMM", locale))
+    }
+
     /** Short status word, as in the spec: Draft / Sent / Not sent / Waiting. */
     fun statusWord(draft: Boolean, failed: Boolean, delivered: Boolean): String = when {
         draft -> "Draft"

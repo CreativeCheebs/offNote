@@ -10,6 +10,7 @@ import com.offnote.shared.filterOptions
 import com.offnote.shared.groupByDay
 import com.offnote.shared.noteState
 import com.offnote.shared.noteTags
+import com.offnote.shared.voiceDuration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -132,6 +133,25 @@ class NotesFilterTest {
     fun filterOptions_mostFrequentTagsFirst() {
         val items = listOf(note(1, "#a"), note(2, "#b"), note(3, "#b"))
         assertEquals(listOf("#b", "#a"), filterOptions(items).drop(1).map { it.label })
+    }
+
+    @Test
+    fun tappingLessCommonTagKeepsItVisibleWithoutAddingMoreChips() {
+        val items = sample + note(6, "#todo #home #work #travel")
+        val tag = NotesFilter.tag("travel")
+        assertTrue(filterOptions(items).none { it.id == tag })
+        val selected = filterOptions(items, tag)
+        assertEquals(6, selected.size)
+        assertTrue(selected.any { it.id == tag })
+        assertEquals(listOf(6L), filterNotes(items, "", tag).map { it.id })
+        assertEquals(filterOptions(sample), filterOptions(sample, tag))
+    }
+
+    @Test
+    fun durationUsesMinutesAndPaddedSeconds() {
+        assertEquals("0:09", voiceDuration(9500))
+        assertEquals("1:00", voiceDuration(60000))
+        assertEquals("61:03", voiceDuration(3663000))
     }
 
     // --------------------------------------------------------- card time

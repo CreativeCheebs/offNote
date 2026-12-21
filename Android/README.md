@@ -15,12 +15,14 @@ note waits and is retried automatically. Nothing is lost.
   straight into recording or stylus writing.
 - **Ink notes**: stylus-only writing with a Ballpoint or Fountain pen, color and
   nib-width choices; scroll the page with two fingers.
-- **Capture screen**: open the app, type, tap **Save note**.
+- **Capture screen**: type on the open page and tap **Save**, or choose **Ink** or **Voice**.
+- **Widgets**: add **Record voice note**, **Write text note**, or **Write with stylus** from the Offnote widget picker. **Quick note** opens the general capture screen.
 - **Tags decide where a note goes.** Write `#work call the dentist` and the note
   goes to whatever you linked to `work`. Notes with no matching tag go to your
   default connection.
-- **Notes**: a grid of note cards with "Search your notes" and a **New note**
-  button. Settings → More → **Delivery log** shows whether each note was sent,
+- **Notes**: switch between the grid and timeline with the icon beside **Notes**.
+  Both group notes by day. Tap a hashtag to filter or search within a filter.
+  Offnote remembers your view on this phone. Settings → More → **Delivery log** shows whether each note was sent,
   is waiting, or was not sent, with **Try again**.
 - **Appearance**: Settings → Appearance picks the theme (System, Light, Dark,
   or Wallpaper colours on Android 12+) and whether the app icon opens a new
@@ -48,6 +50,12 @@ field accepts input. That is an Android rule, not something an app can bypass.
 If the notification is hidden on the lock screen, check Settings > Notifications
 > Lock screen for Offnote and the "Quick capture" channel.
 
+Lock-screen widget taps depend on the phone's widget host. Pixel's widget
+page supports showing Offnote's capture screen over the lock screen. Samsung
+Good Lock's LockStar can require an unlock before handing the tap to Offnote.
+If it asks to unlock, the persistent Offnote notification is another way to
+open quick capture.
+
 ## Using it
 
 | You want to | Do this |
@@ -55,7 +63,11 @@ If the notification is hidden on the lock screen, check Settings > Notifications
 | Add a note from the lock screen | Pull down the notification, tap **Add note**, type, send |
 | Open the full capture box | Tap the Offnote notification |
 | Record or write from the lock screen | Tap **Voice** or **Ink** on the notification |
-| Add a note in the app | Type in the capture screen, tap **Save note** |
+| Start a voice note from a widget | Tap **Record voice note**, allow microphone access on first use, then tap **Stop & save** |
+| Capture with the keyboard or a stylus | Tap **Write text note** or **Write with stylus** |
+| Remove a saved capture | In the app, open **Notes**, then choose **Remove from this phone** in the note's menu |
+| Add a note in the app | Type in the capture screen and tap **Save** |
+| Write while browsing Notes | Type in **Any thoughts?** and tap **Save**. For more space, tap **New note** while the field is empty. |
 | See your notes | Tap the **Notes** icon on the capture screen (or set Settings → Appearance → Open app to → Notes) |
 | See what was delivered or is waiting | Settings → More → **Delivery log** |
 | Retry waiting notes now | Tap **Try again** in the Delivery log (shown only when a delivery has failed) |
@@ -63,6 +75,11 @@ If the notification is hidden on the lock screen, check Settings > Notifications
 
 Blank notes are ignored. Destination timestamps and journal dates use the time
 the note was saved, including after a retry.
+
+Closing quick capture, going Home, or locking the screen saves non-empty
+notes and stops and saves any active recording. Recordings follow **Settings**
+under **When I stop a recording**. The old **Ask every time** setting now
+saves audio and queues transcription for later.
 
 ## Choosing where notes go (Settings)
 

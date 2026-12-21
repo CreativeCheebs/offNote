@@ -34,6 +34,7 @@ class TranscribeWorker(appContext: Context, params: WorkerParameters) :
         if (!config.transcription.enabled) return Result.success()
 
         for (note in dao.pendingTranscriptions()) {
+            if (dao.byId(note.id) == null) continue
             val file = File(applicationContext.filesDir, note.data)
             if (!file.isFile) {
                 dao.updateTranscription(
@@ -48,6 +49,7 @@ class TranscribeWorker(appContext: Context, params: WorkerParameters) :
                 // One transaction: a kill between the transcript insert and
                 // the state flip must not duplicate the text note on retry.
                 db.withTransaction {
+                    if (dao.byId(note.id) == null) return@withTransaction
                     NoteRepository.save(applicationContext, transcript, source = "voice_transcript")
                     dao.updateTargets(note.id, TagRouter.resolveTargets(config, tags).joinToString(","))
                     dao.updateTranscription(note.id, transcript, "done", null)

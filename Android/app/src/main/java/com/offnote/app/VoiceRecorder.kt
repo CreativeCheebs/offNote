@@ -8,6 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 /**
  * Recording quality, chosen in Settings. Sizes are approximate for speech:
@@ -32,22 +33,11 @@ enum class AudioQuality(val bitRate: Int, val sampleRate: Int) {
  *
  * While recording, [amplitude] (0..1, polled by the UI every ~100 ms) drives
  * the waveform animation - it is the real microphone loudness, not a fake
- * animation. Files are never deleted on success; only Cancel removes the
- * recording.
+ * animation. Finished files are retained for the notes that reference them.
  */
 class VoiceRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
-
-    /** Last polled microphone amplitude, 0..1. Read from the UI thread. */
-    @Volatile var amplitude: Float = 0f
-        private set
-
-    /** Wall-clock start (for the timer) or null when not recording. */
-    @Volatile var startedAtMillis: Long = 0
-        private set
-
-    val isRecording: Boolean get() = recorder != null
 
     fun start(quality: AudioQuality = AudioQuality.STANDARD): File {
         check(recorder == null) { "already recording" }
@@ -56,7 +46,7 @@ class VoiceRecorder(private val context: Context) {
 
         val fmt = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("UTC")
-        val file = File(dir, "offnote-${fmt.format(Date())}.m4a")
+        val file = File(dir, "offnote-${fmt.format(Date())}-${UUID.randomUUID()}.m4a")
 
         val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
@@ -64,29 +54,33 @@ class VoiceRecorder(private val context: Context) {
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
-        r.setAudioSource(MediaRecorder.AudioSource.MIC)
-        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        r.setAudioEncodingBitRate(quality.bitRate)
-        r.setAudioSamplingRate(quality.sampleRate)
-        r.setOutputFile(file.absolutePath)
-        r.prepare()
-        r.start()
+        try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioEncodingBitRate(quality.bitRate)
+            r.setAudioSamplingRate(quality.sampleRate)
+            r.setOutputFile(file.absolutePath)
+            r.prepare()
+            r.start()
+        } catch (e: Exception) {
+            r.release()
+            file.delete()
+            throw e
+        }
 
         recorder = r
         outputFile = file
-        startedAtMillis = System.currentTimeMillis()
-        amplitude = 0f
         return file
     }
 
-    /** Polls the current loudness into [amplitude]; safe to call repeatedly. */
-    fun pollAmplitude() {
-        val r = recorder ?: return
-        amplitude = (r.maxAmplitude / 32767f).coerceIn(0f, 1f)
-    }
+    /** Current loudness, 0..1, polled by the waveform on the UI thread. */
+    @Synchronized
+    fun pollAmplitude(): Float =
+        recorder?.let { (it.maxAmplitude / 32767f).coerceIn(0f, 1f) } ?: 0f
 
     /** Stops and keeps the file; returns its absolute path. */
+    @Synchronized
     fun stop(): File? {
         val r = recorder ?: return null
         val file = outputFile
@@ -98,19 +92,6 @@ class VoiceRecorder(private val context: Context) {
         }
         return file
     }
-
-    /** Stops and deletes the partial recording (user cancelled). */
-    fun cancel() {
-        val file = outputFile
-        try {
-            stop()
-        } finally {
-            file?.delete()
-        }
-    }
-
-    /** Relative path (vs filesDir) used for the note row's data field. */
-    fun relativePath(file: File): String = relativePath(context, file)
 
     companion object {
         /** Same as [relativePath] without needing a recorder instance. */

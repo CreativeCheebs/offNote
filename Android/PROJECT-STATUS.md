@@ -63,7 +63,7 @@ user wants the Android app to match.
 ## Known small items / decisions pending
 - "Delivered" chip color on the Notes screen is neutral, mockup wanted green/blue/red per status — minor polish, awaiting user preference.
 - QS tile must be added by the user from the tile editor (manual); tap prompts unlock by OS design.
-- Samsung lock screen only accepts its own widgets — third-party lock-screen widget not possible (OS rule, user informed).
+- Good Lock's LockStar can host Offnote widgets. Samsung can require an unlock before launching the capture activity.
 - Outbox screen is called "Notes" in the UI (user renamed it from "Outbox").
 - Shortcuts section intentionally omitted (desktop-only); `shortcuts:` is preserved in YAML so desktop keeps working.
 

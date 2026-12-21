@@ -45,7 +45,7 @@ fun noteTags(item: NoteListItem): List<String> =
  * most frequent tags, never more than [NotesFilter.MAX_CHIPS] in total.
  * Delivery state is not a filter here; it lives in the Delivery log.
  */
-fun filterOptions(items: List<NoteListItem>): List<FilterOption> {
+fun filterOptions(items: List<NoteListItem>, selected: String = NotesFilter.ALL): List<FilterOption> {
     val options = mutableListOf(FilterOption(NotesFilter.ALL, "All"))
     if (items.any { it.kind == "voice" }) options += FilterOption(NotesFilter.VOICE, "Voice")
     if (items.any { it.kind == "ink" }) options += FilterOption(NotesFilter.INK, "Drawings")
@@ -53,12 +53,19 @@ fun filterOptions(items: List<NoteListItem>): List<FilterOption> {
     if (room > 0) {
         val counts = LinkedHashMap<String, Int>()
         items.forEach { item -> noteTags(item).forEach { counts[it] = (counts[it] ?: 0) + 1 } }
+        // A tag tapped inline can be less frequent than the three normally shown.
+        val active = NotesFilter.tagOf(selected)
         counts.entries
-            .sortedByDescending { it.value } // stable: ties keep newest-first order
+            .sortedByDescending { if (it.key == active) Int.MAX_VALUE else it.value }
             .take(room)
             .forEach { options += FilterOption(NotesFilter.tag(it.key), "#${it.key}") }
     }
     return options
+}
+
+fun voiceDuration(millis: Long): String {
+    val seconds = (millis / 1000).coerceAtLeast(0)
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 /**

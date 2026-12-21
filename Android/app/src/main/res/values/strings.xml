@@ -12,6 +12,12 @@
     <string name="widget_label">Quick note</string>
     <string name="widget_description">One-tap quick note capture</string>
     <string name="widget_content_description">Add a note</string>
+    <string name="widget_voice_label">Record voice note</string>
+    <string name="widget_voice_description">Start a voice recording</string>
+    <string name="widget_text_label">Write text note</string>
+    <string name="widget_text_description">Open quick text capture</string>
+    <string name="widget_ink_label">Write with stylus</string>
+    <string name="widget_ink_description">Open quick stylus capture</string>
 
     <!-- About screen -->
     <string name="about_title">About Offnote</string>

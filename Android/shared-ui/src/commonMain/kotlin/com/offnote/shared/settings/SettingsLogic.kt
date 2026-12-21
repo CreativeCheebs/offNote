@@ -54,6 +54,19 @@ data class SettingsState(
  * a value (dropdowns in Settings, defaults below) and are validated even
  * when the endpoint is empty, so a hand-edited typo can't slip through.
  */
+enum class RecordingMode {
+    NOW, LATER, NEVER;
+
+    companion object {
+        // Existing "ask" preferences used Later when the prompt was dismissed.
+        fun fromName(name: String): RecordingMode = when (name) {
+            "now" -> NOW
+            "never" -> NEVER
+            else -> LATER
+        }
+    }
+}
+
 data class UiTranscription(
     val baseUrl: String = "",
     val apiKey: String = "",
@@ -121,6 +134,12 @@ object SettingsLogic {
      */
     fun extractTags(text: String): List<String> {
         val found = LinkedHashSet<String>()
+        forEachTag(text) { start, end -> found.add(text.substring(start + 1, end)) }
+        return found.toList()
+    }
+
+    /** Every occurrence, including repeats. The range includes # and excludes trailing punctuation. */
+    fun forEachTag(text: String, onTag: (start: Int, endExclusive: Int) -> Unit) {
         var i = 0
         while (i < text.length) {
             val isTagStart = text[i] == '#' && (i == 0 || text[i - 1].isWhitespace())
@@ -136,10 +155,9 @@ object SettingsLogic {
                 if (last.isLetterOrDigit() || last == '_' || last == '-' || last == '/') break
                 end--
             }
-            if (end > i + 1) found.add(text.substring(i + 1, end))
+            if (end > i + 1) onTag(i, end)
             i = j
         }
-        return found.toList()
     }
 
     /**

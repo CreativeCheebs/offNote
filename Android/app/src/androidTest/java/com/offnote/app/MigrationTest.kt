@@ -22,6 +22,29 @@ class MigrationTest {
     )
 
     @Test
+    fun migrate6To7_keepsExistingNotesAndQueueState() {
+        helper.createDatabase(DB_NAME, 6).use { db ->
+            db.execSQL(
+                "INSERT INTO notes (created_at, data, tags, targets, processed, source, kind, transcribe_state, " +
+                    "uuid, attachment_uploaded, attachment_available, synced, draft) " +
+                    "VALUES ('2026-01-01T00:00:00Z', 'audio/voice.m4a', '', 'journal', 0, 'android', " +
+                    "'voice', 'pending', 'test-note', 0, 0, 0, 0)",
+            )
+        }
+        helper.runMigrationsAndValidate(DB_NAME, 7, true, NoteDatabase.MIGRATION_6_7).use { db ->
+            db.query("SELECT data, targets, processed, transcribe_state, uuid, removed_locally FROM notes").use { row ->
+                assertTrue(row.moveToFirst())
+                assertEquals("audio/voice.m4a", row.getString(0))
+                assertEquals("journal", row.getString(1))
+                assertEquals(0, row.getInt(2))
+                assertEquals("pending", row.getString(3))
+                assertEquals("test-note", row.getString(4))
+                assertEquals(0, row.getInt(5))
+            }
+        }
+    }
+
+    @Test
     fun migrate1To2_preservesAllNotes() {
         helper.createDatabase(DB_NAME, 1).apply {
             execSQL(

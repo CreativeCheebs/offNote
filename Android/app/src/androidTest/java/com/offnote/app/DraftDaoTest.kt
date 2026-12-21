@@ -67,4 +67,22 @@ class DraftDaoTest {
         assertNull(dao.latestDraft())
         assertEquals(0, dao.recent(10).size)
     }
+
+    @Test
+    fun localRemovalHidesRecordingFromQueuesAndKeepsItsSyncIdentity() = runTest {
+        val dao = db.noteDao()
+        val recording = NoteEntity(
+            createdAt = "2026-01-01T00:00:01Z", data = "audio/voice.m4a", tags = "",
+            targets = "journal", kind = "voice", transcribeState = "pending", uuid = "same-recording",
+        )
+        val id = dao.insert(recording)
+        assertEquals(id, dao.pendingTranscriptions().single().id)
+
+        dao.removeLocally(id)
+        assertNull(dao.byId(id))
+        assertEquals(emptyList<NoteEntity>(), dao.recent(10))
+        assertEquals(emptyList<NoteEntity>(), dao.pending())
+        assertEquals(emptyList<NoteEntity>(), dao.pendingTranscriptions())
+        assertEquals(-1L, dao.insertIgnore(recording.copy(source = "sync", synced = true)))
+    }
 }

@@ -29,6 +29,7 @@ object DevicePrefs {
     private const val FILE = "offnote_device_prefs"
     private const val KEY_THEME = "theme"
     private const val KEY_OPEN_APP_TO = "open_app_to"
+    private const val KEY_TIMELINE = "notes_timeline"
     private const val KEY_SYNC_AUDIO = "sync_audio"
     private const val KEY_STORAGE_FULL = "storage_full_notice"
 
@@ -37,6 +38,8 @@ object DevicePrefs {
     var openAppTo by mutableStateOf(AppearancePrefs.OPEN_NEW_NOTE)
         private set
     var syncAudioState by mutableStateOf(true)
+        private set
+    var timeline by mutableStateOf(false)
         private set
 
     @Volatile
@@ -51,6 +54,7 @@ object DevicePrefs {
         theme = AppearancePrefs.parseTheme(sp.getString(KEY_THEME, null), Build.VERSION.SDK_INT)
         openAppTo = AppearancePrefs.parseOpenAppTo(sp.getString(KEY_OPEN_APP_TO, null))
         syncAudioState = sp.getBoolean(KEY_SYNC_AUDIO, true)
+        timeline = sp.getBoolean(KEY_TIMELINE, false)
         loaded = true
     }
 
@@ -64,6 +68,11 @@ object DevicePrefs {
         val parsed = AppearancePrefs.parseOpenAppTo(value)
         prefs(context).edit().putString(KEY_OPEN_APP_TO, parsed).apply()
         openAppTo = parsed
+    }
+
+    fun setTimeline(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_TIMELINE, value).apply()
+        timeline = value
     }
 
     /** "Sync audio recordings" (default on). Read straight from storage: workers call it too. */

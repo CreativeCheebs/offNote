@@ -16,7 +16,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.offnote.shared.NoteListItem
 import com.offnote.shared.NotesScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -35,6 +40,8 @@ class OutboxActivity : ComponentActivity() {
     private val rows = mutableStateListOf<NoteListItem>()
     private val thumbnails = mutableStateMapOf<Long, ImageBitmap>()
     private var mediaPlayer: MediaPlayer? = null
+    private var playingId by mutableStateOf<Long?>(null)
+    private var refresh: Job? = null
 
     private val notifPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) QuickCaptureNotification.refresh(applicationContext)
@@ -50,8 +57,17 @@ class OutboxActivity : ComponentActivity() {
         }
         val focusSearch = savedInstanceState == null && intent.getBooleanExtra(EXTRA_FOCUS_SEARCH, false)
         setContent {
-            var playingId by remember { mutableStateOf<Long?>(null) }
             OffnoteAppTheme {
+                val progress = remember { mutableFloatStateOf(0f) }
+                LaunchedEffect(playingId) {
+                    progress.floatValue = 0f
+                    while (playingId != null) {
+                        val player = mediaPlayer ?: break
+                        val duration = player.duration
+                        if (duration > 0) progress.floatValue = player.currentPosition.toFloat() / duration
+                        delay(200)
+                    }
+                }
                 NotesScreen(
                     rows,
                     onNewNote = {
@@ -64,7 +80,45 @@ class OutboxActivity : ComponentActivity() {
                     playingId = playingId,
                     onTogglePlay = { id -> togglePlay(id) { playingId = it } },
                     inkThumbnail = { thumbnails[it.id] },
+                    timeline = DevicePrefs.timeline,
+                    onTimelineChange = { DevicePrefs.setTimeline(applicationContext, it) },
+                    voicePreview = { item -> key(playingId == item.id) { voicePreview(item) } },
+                    playbackFraction = { progress.floatValue },
+                    onRemove = ::removeNote,
+                    onQuickSave = { text ->
+                        try {
+                            withContext(Dispatchers.IO) {
+                                NoteRepository.save(applicationContext, text, source = "android_app")
+                            }
+                            refreshNotes()
+                            Toast.makeText(applicationContext, "Saved", Toast.LENGTH_SHORT).show()
+                            true
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            false
+                        }
+                    },
                 )
+            }
+        }
+    }
+
+    private fun removeNote(id: Long) {
+        lifecycleScope.launch {
+            try {
+                if (playingId == id) {
+                    mediaPlayer?.release()
+                    mediaPlayer = null
+                    playingId = null
+                }
+                withContext(Dispatchers.IO) { NoteRepository.removeLocally(applicationContext, id) }
+                thumbnails.remove(id)
+                refreshNotes()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(applicationContext, "The note could not be removed.", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -122,6 +176,7 @@ class OutboxActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        playingId = null
         mediaPlayer?.release()
         mediaPlayer = null
     }
@@ -131,7 +186,12 @@ class OutboxActivity : ComponentActivity() {
         // Cheap re-enqueue: the worker no-ops when nothing is pending, so
         // past recordings start transcribing as soon as the list is opened.
         TranscribeWorker.enqueue(applicationContext)
-        lifecycleScope.launch {
+        refreshNotes()
+    }
+
+    private fun refreshNotes() {
+        refresh?.cancel()
+        refresh = lifecycleScope.launch {
             val loaded = NoteListRows.load(applicationContext)
             rows.clear()
             rows.addAll(loaded)
