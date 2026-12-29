@@ -1,4 +1,5 @@
 #pragma once
+#include "theme.h"
 #include "config.h"
 
 #include <QDateTime>
@@ -23,15 +24,16 @@ class ShortcutEdit;
 
 // The Settings window: connections, tag routing, shortcuts, general options, sync, phone sign-in,
 // the outbox and About.
-// Edits go into a working copy and are only written to config.yaml on Save.
+// Account edits go into a working copy until Save. Appearance is local and immediate.
 class SettingsWindow : public QWidget {
 public:
-    enum Page { Connections, Routing, Shortcuts, General, Sync, PhoneLogin, Outbox, About };  // also the nav row
+    enum Page { Connections, Routing, Shortcuts, AppearancePage, General, Sync, PhoneLogin, Outbox, About };  // also the nav row
 
     // `applied` runs after config.yaml is saved and returns a warning (empty if all is well),
     // e.g. when the new global hotkey could not be registered. `retryNow` kicks delivery.
     SettingsWindow(const AppConfig &initial, std::function<QString()> applied, std::function<void()> retryNow,
-                   std::function<void()> syncNow);
+                   std::function<void()> syncNow, const Appearance &appearance,
+                   std::function<void(const Appearance &)> onAppearanceChanged);
     void showPage(Page page);
     void refreshOutbox();
     void showSyncMessage(const QString &message, bool success);
@@ -47,6 +49,7 @@ private:
     QWidget *buildConnectionsPage();
     QWidget *buildRoutingPage();
     QWidget *buildShortcutsPage();
+    QWidget *buildAppearancePage();
     QWidget *buildGeneralPage();
     QWidget *buildSyncPage();
     QWidget *buildPhoneLoginPage();
@@ -80,6 +83,9 @@ private:
     std::function<QString()> applied;
     std::function<void()> retryNow;
     std::function<void()> syncNow;
+    Appearance appearance;
+    ThemeColors colors;
+    std::function<void(const Appearance &)> onAppearanceChanged;
     bool dirty = false;
     bool loading = false;
     bool testing = false;

@@ -11,6 +11,12 @@ Unicode true
 !endif
 
 Name "Offnote ${VERSION}"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=1033 "ProductName" "Offnote"
+VIAddVersionKey /LANG=1033 "FileDescription" "Offnote installer"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Offnote contributors, Apache-2.0"
 OutFile "..\dist\Offnote-${VERSION}-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Offnote"
 RequestExecutionLevel user

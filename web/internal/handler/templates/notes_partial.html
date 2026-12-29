@@ -17,7 +17,7 @@
       {{else}}<p class="hint">Drawing not uploaded yet</p>{{end}}
     </div>
     {{end}}
-    {{if .Body}}<p class="notebody">{{range parts .Body}}{{if .Tag}}<a href="/?tag={{.Tag}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</p>{{end}}
+    {{if .Body}}<p class="notebody" data-prose>{{range parts .Body}}{{if .Tag}}<a href="/?tag={{.Tag}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</p>{{end}}
     {{if .AutoTags}}
     <div class="notechips">
       {{range .AutoTags}}<a href="/?tag={{.}}" class="chip auto" title="Suggested automatically" aria-label="Suggested tag {{.}}">#{{.}}</a>{{end}}

@@ -40,8 +40,9 @@ class AppearancePrefsTest {
 
     @Test
     fun themeOptions_offerWallpaperOnlyWhereItWorks() {
-        assertEquals(listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK), AppearancePrefs.themeOptions(30))
-        assertEquals(listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK, THEME_WALLPAPER), AppearancePrefs.themeOptions(31))
+        val reading = listOf("paper", "sage", "night")
+        assertEquals(listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK) + reading, AppearancePrefs.themeOptions(30))
+        assertEquals(listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK, THEME_WALLPAPER) + reading, AppearancePrefs.themeOptions(31))
     }
 
     @Test
@@ -53,6 +54,15 @@ class AppearancePrefsTest {
         // Wallpaper colours follow the system's dark mode.
         assertTrue(AppearancePrefs.resolveDark(THEME_WALLPAPER, systemDark = true))
         assertFalse(AppearancePrefs.resolveDark(THEME_WALLPAPER, systemDark = false))
+    }
+
+    @Test
+    fun readingThemes_haveFixedPolarityAndWorkOnOldAndroidVersions() {
+        for (profile in listOf("paper", "sage", "night")) {
+            assertEquals(profile, AppearancePrefs.parseTheme(profile, 26))
+            assertEquals(profile == "night", AppearancePrefs.resolveDark(profile, systemDark = false))
+            assertEquals(profile == "night", AppearancePrefs.resolveDark(profile, systemDark = true))
+        }
     }
 
     // --------------------------------------------------------- open app to

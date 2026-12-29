@@ -9,12 +9,14 @@ build files before each release.
 
 Windows desktop client (qt-offnote/)
 ------------------------------------
-- Qt 6 (Widgets, Core, Gui) - LGPL-3.0. Linked dynamically; the Qt DLLs shipped
+- Qt 6 (Widgets, Core, Gui, Network) - LGPL-3.0. Linked dynamically; the Qt DLLs shipped
   with the installer can be replaced by the user. Qt source:
   https://download.qt.io/official_releases/qt/ and https://code.qt.io/cgit/qt/
   License text: https://www.gnu.org/licenses/lgpl-3.0.html
 - yaml-cpp - MIT. https://github.com/jbeder/yaml-cpp
 - SQLite - public domain. https://www.sqlite.org/copyright.html
+- QR Code generator library (C++) by Project Nayuki - MIT.
+  https://www.nayuki.io/page/qr-code-generator-library
 - MinGW-w64 runtime libraries (libgcc, libstdc++, winpthreads) - GCC Runtime
   Library Exception / MIT-style licenses. https://www.mingw-w64.org/
 
@@ -25,11 +27,7 @@ Android app (Android/)
 - Kotlin and kotlinx libraries - Apache-2.0.
 - SnakeYAML - Apache-2.0. https://bitbucket.org/snakeyaml/snakeyaml
 - CameraX - Apache-2.0.
-- Google ML Kit (barcode scanning) - proprietary terms, NOT open source.
-  https://developers.google.com/ml-kit/terms
-  F-Droid blocker: F-Droid's inclusion policy rejects proprietary libraries.
-  Replace with an open-source scanner (for example ZXing) before submitting
-  to the official F-Droid repository.
+- ZXing Core (QR code decoding) - Apache-2.0. https://github.com/zxing/zxing
 
 AFFiNE sidecar (connectors/affine-sidecar/)
 -------------------------------------------

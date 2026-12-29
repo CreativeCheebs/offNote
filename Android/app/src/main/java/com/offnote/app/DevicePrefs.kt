@@ -16,7 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsControllerCompat
 import com.offnote.shared.OffnoteTheme
+import com.offnote.shared.readingColorScheme
 import com.offnote.shared.settings.AppearancePrefs
+import com.offnote.shared.settings.ReadingOptions
 
 /**
  * Device-only preferences: theme, what the launcher icon opens, and
@@ -35,6 +37,9 @@ object DevicePrefs {
 
     var theme by mutableStateOf(AppearancePrefs.THEME_SYSTEM)
         private set
+    private var readingOptionsByTheme by mutableStateOf<Map<String, ReadingOptions>>(emptyMap())
+    val readingOptions: ReadingOptions?
+        get() = readingOptionsByTheme[theme]
     var openAppTo by mutableStateOf(AppearancePrefs.OPEN_NEW_NOTE)
         private set
     var syncAudioState by mutableStateOf(true)
@@ -52,6 +57,14 @@ object DevicePrefs {
         if (loaded) return
         val sp = prefs(context)
         theme = AppearancePrefs.parseTheme(sp.getString(KEY_THEME, null), Build.VERSION.SDK_INT)
+        readingOptionsByTheme = AppearancePrefs.READING_THEMES.associateWith { profile ->
+            ReadingOptions.fromStored(
+                size = sp.getString("reading_${profile}_size", null),
+                spacing = sp.getString("reading_${profile}_spacing", null),
+                typeface = sp.getString("reading_${profile}_typeface", null),
+                strongerContrast = sp.getBoolean("reading_${profile}_stronger_contrast", false),
+            )
+        }
         openAppTo = AppearancePrefs.parseOpenAppTo(sp.getString(KEY_OPEN_APP_TO, null))
         syncAudioState = sp.getBoolean(KEY_SYNC_AUDIO, true)
         timeline = sp.getBoolean(KEY_TIMELINE, false)
@@ -62,6 +75,18 @@ object DevicePrefs {
         val parsed = AppearancePrefs.parseTheme(value, Build.VERSION.SDK_INT)
         prefs(context).edit().putString(KEY_THEME, parsed).apply()
         theme = parsed
+    }
+
+    fun setReadingOptions(context: Context, value: ReadingOptions) {
+        val profile = theme
+        if (profile !in AppearancePrefs.READING_THEMES) return
+        prefs(context).edit()
+            .putString("reading_${profile}_size", value.size.id)
+            .putString("reading_${profile}_spacing", value.spacing.id)
+            .putString("reading_${profile}_typeface", value.typeface.id)
+            .putBoolean("reading_${profile}_stronger_contrast", value.strongerContrast)
+            .apply()
+        readingOptionsByTheme = readingOptionsByTheme + (profile to value)
     }
 
     fun setOpenAppTo(context: Context, value: String) {
@@ -106,8 +131,8 @@ object DevicePrefs {
 }
 
 /**
- * OffnoteTheme with the device preferences applied: Light/Dark/System, or the
- * Android 12+ wallpaper colours. Also keeps the status and navigation bar
+ * Apply the device's reading profile, built-in colours or Android 12+
+ * wallpaper colours. Also keep the status and navigation bar
  * icons readable on the chosen background.
  */
 @Composable
@@ -115,10 +140,11 @@ fun OffnoteAppTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     DevicePrefs.load(context)
     val theme = DevicePrefs.theme
+    val readingOptions = DevicePrefs.readingOptions
     val dark = AppearancePrefs.resolveDark(theme, isSystemInDarkTheme())
     val scheme = if (theme == AppearancePrefs.THEME_WALLPAPER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else null
+    } else readingOptions?.let { readingColorScheme(theme, it.strongerContrast) }
     val view = LocalView.current
     // Android 15+ draws every screen edge to edge with see-through bars, so
     // the bar icons must follow the theme. Older versions keep their own
@@ -132,5 +158,5 @@ fun OffnoteAppTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    OffnoteTheme(darkTheme = dark, colorScheme = scheme, content = content)
+    OffnoteTheme(darkTheme = dark, colorScheme = scheme, readingOptions = readingOptions, content = content)
 }

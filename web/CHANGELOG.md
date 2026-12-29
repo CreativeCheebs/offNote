@@ -1,5 +1,9 @@
 # Offnote web changelog
 
+## 1.7.0
+
+- Added Paper, Sage and Night with a note preview and separate size, spacing, typeface and contrast settings for each theme.
+
 ## 1.6.0
 
 - Refreshed sign-in, notes, places and settings with light and dark themes and phone navigation.

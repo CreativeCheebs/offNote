@@ -2,8 +2,9 @@
   color-scheme: light;
   --bg:#f8f7f4; --surface:#fff; --text:#24232c; --muted:#656372;
   --line:#e2e0e1; --accent:#5646c4; --soft:#ede9fc; --on-accent:white;
-  --danger:#ae2a3a; --gold:#ffce60; --topbar-h:68px;
-  font: 16px/1.55 system-ui, sans-serif;
+  --danger:#ae2a3a; --gold:#ffce60; --topbar-h:max(68px, 4.75rem);
+  scroll-padding-top:calc(var(--topbar-h) + 8px);
+  font: 100%/1.55 system-ui, sans-serif;
   color:var(--text); background:var(--bg);
   accent-color:var(--accent);
 }
@@ -14,12 +15,63 @@
   --danger:#ffabb2;
 }
 @media(prefers-color-scheme:dark) {
-  :root:not([data-theme=light]) {
+  :root:not([data-theme]) {
     color-scheme:dark;
     --bg:#1b1b21; --surface:#25252e; --text:#f6f4fb; --muted:#bcb9c9;
     --line:#41404b; --accent:#c3b7ff; --soft:#3c355a; --on-accent:#271955;
     --danger:#ffabb2;
   }
+}
+/* The same tokens paint the saved page, small swatches and live note sample.
+   Keep note typography separate from buttons, navigation and code. */
+@media screen {
+  [data-reading=paper] {
+    color-scheme:light;
+    --bg:#e9e2d4; --surface:#f3eddf; --text:#50483b; --muted:#655b4a;
+    --accent:#76492e; --soft:#e2d3b9; --on-accent:#fff9ed; --deep:#281f16;
+    --line:#d1c5ae; --outline:#80715b; --danger:#942c30;
+  }
+  [data-reading=sage] {
+    color-scheme:light;
+    --bg:#cdd3c7; --surface:#dcded3; --text:#384b42; --muted:#44584d;
+    --accent:#25583e; --soft:#c2d1bf; --on-accent:#f3f8ef; --deep:#14261e;
+    --line:#b1bcad; --outline:#607366; --danger:#892f2d;
+  }
+  [data-reading=night] {
+    color-scheme:dark;
+    --bg:#1a1b1b; --surface:#232526; --text:#d2d0ca; --muted:#b3b3ad;
+    --accent:#e1bf90; --soft:#383733; --on-accent:#352712; --deep:#faf9f6;
+    --line:#424543; --outline:#858780; --danger:#ffaaa2;
+  }
+  [data-reading] {
+    --reading-face:Verdana, system-ui, sans-serif;
+    --reading-size:clamp(1.125rem, 1.05rem + .3vw, 1.375rem);
+    --leading:1.7;
+    color:var(--text);
+  }
+  [data-reading][data-size=large] {--reading-size:clamp(1.3125rem, 1.2375rem + .3vw, 1.5625rem)}
+  [data-reading][data-size=extra-large] {--reading-size:clamp(1.5rem, 1.425rem + .3vw, 1.75rem)}
+  [data-reading][data-spacing=compact] {--leading:1.4}
+  [data-reading][data-spacing=wide] {--leading:2}
+  [data-reading][data-face=serif] {--reading-face:Georgia, serif}
+  [data-reading][data-contrast=strong] {--text:var(--deep); --muted:var(--deep); --accent:var(--deep)}
+  [data-reading] [data-prose] {
+    font:400 var(--reading-size)/var(--leading) var(--reading-face);
+    max-inline-size:60ch;
+    overflow-wrap:anywhere;
+    text-align:start;
+  }
+  [data-reading] [data-prose] a, .reading-sample [data-prose] span {
+    color:var(--accent);
+    text-decoration:underline;
+    text-underline-offset:.18em;
+  }
+  :root[data-reading] ::selection {color:var(--on-accent);background:var(--accent)}
+  :root[data-reading] :is(.composer,.searchpill,.more summary,.optgroup,select,input:not([type=radio],[type=checkbox])) {border-color:var(--outline)}
+  :root[data-reading] :is(.composer,.searchpill):focus-within {border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+  :root[data-reading] .btn:hover:not(:disabled) {filter:none;text-decoration:underline}
+  :root[data-reading] :is([aria-current=page], [aria-pressed=true]) {box-shadow:inset 0 0 0 1px var(--accent)}
+  :root[data-reading] .note.pinned {background:var(--surface);border-color:var(--accent)}
 }
 * {box-sizing:border-box}
 body,form,h1,h2,h3,p {margin:0}
@@ -38,7 +90,7 @@ a {color:var(--accent);text-underline-offset:3px}
 a,button,summary,textarea,input {touch-action:manipulation}
 a:hover {text-decoration:underline}
 :focus-visible {outline:3px solid var(--accent);outline-offset:3px}
-:target {scroll-margin-top:calc(var(--topbar-h) + 16px)}
+:target {scroll-margin-top:8px}
 h1,h2 {line-height:1.23;letter-spacing:-.035em}
 h1 {font-size:2rem}
 h2 {font-size:1.3rem}
@@ -61,11 +113,11 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
 .skip:focus {top:10px}
 .topbar {
   display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:10;
-  background:var(--surface);border-bottom:1px solid var(--line);min-height:var(--topbar-h);
+  background:var(--surface);border-bottom:1px solid var(--line);min-height:68px;
   padding:8px max(4%, (100vw - 1220px)/2);
 }
 .brand {display:flex;align-items:center;gap:9px;letter-spacing:-.04em;font-size:1.46rem;font-weight:750;color:var(--text);text-decoration:none}
-.topbar nav {display:flex;gap:4px;margin-left:clamp(16px,4vw,72px)}
+.topbar nav {display:flex;flex-wrap:wrap;min-width:0;gap:4px;margin-left:clamp(16px,4vw,72px)}
 .topbar nav a,.bottomnav a {display:flex;align-items:center;padding:9px 16px;border-radius:24px;color:var(--muted);font-size:.935rem;font-weight:550;text-decoration:none}
 .topbar nav :is(a:hover,[aria-current]),.bottomnav [aria-current],.viewlinks :is(a:hover,.active),.optgroup [aria-pressed=true] {color:var(--accent);background:var(--soft)}
 .user {margin-left:auto;font-size:.875rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -73,7 +125,7 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
 .bottomnav,.phonelinks {display:none}
 .wrap {max-width:1110px;width:92%;margin:36px auto 80px}
 .wrap:has(.multi) {max-width:1260px}
-.layout {display:grid;grid-template-columns:236px minmax(0,1fr);column-gap:clamp(30px,5vw,70px);align-items:start}
+.layout {display:grid;grid-template-columns:min(33%,14.75rem) minmax(0,1fr);column-gap:clamp(30px,5vw,70px);align-items:start}
 .layout>* {grid-column:2;min-width:0}
 .sidebar {grid-area:1/1/5/2;position:sticky;top:calc(var(--topbar-h) + 25px);max-height:calc(100dvh - var(--topbar-h) - 42px);overflow:auto;padding:4px 6px}
 .list-head,.sidehead,.calnav,.toolbar,.tagrow,.tagrow label,.searchlist li {display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -89,7 +141,7 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
 .sideblock,.sidedetails {border-bottom:1px solid var(--line);padding:0 0 17px;margin:0 0 18px}
 .viewlinks {display:grid;gap:3px}
 .viewlinks a,.tagrow,.sidedetails summary,.sidehead h2,.searchlist li {font-size:.945rem;color:var(--muted);font-weight:550;letter-spacing:0}
-.viewlinks a {display:flex;align-items:center;min-height:45px;gap:12px;padding:9px 14px;border-radius:14px;text-decoration:none}
+.viewlinks a {display:flex;align-items:center;min-height:45px;gap:12px;padding:9px 14px;border-radius:14px;text-decoration:none;overflow-wrap:anywhere}
 .sidehead h2,.sidedetails summary {color:var(--text);padding:5px 12px}
 .sidehead h2 {margin-bottom:6px}
 .tags-scroll {max-height:32vh;overflow:auto;padding:4px}
@@ -112,7 +164,8 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
 .minical .sel {outline:1px solid var(--accent)}
 .composer {background:var(--surface);border:1px solid var(--line);border-radius:21px;box-shadow:0 3px 9px #24232c06;padding:18px 20px 14px}
 .composer:focus-within,.searchpill:focus-within {border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
-.composer textarea {font-size:1.08rem;min-height:94px;padding:0;resize:vertical;outline:none;border:none;border-radius:0;line-height:1.6}
+.composer textarea {min-height:94px;padding:0;resize:vertical;outline:none;border:none;border-radius:0}
+:root:not([data-reading]) .composer textarea {font-size:1.08rem;line-height:1.6}
 .toolbar {margin-top:10px;flex-wrap:wrap}
 .addplace {margin-right:auto;min-width:0;max-width:100%}
 .addplace summary {margin-left:-8px}
@@ -149,7 +202,8 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
 .notemeta,.loc,.pinflag,.noteactions,.paging {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .notemeta,.kindflag {font-size:.815rem;color:var(--muted);gap:16px;font-weight:500}
 .pinflag {margin-left:auto;color:var(--accent)}
-.notebody {white-space:pre-wrap;line-height:1.6}
+.notebody {white-space:pre-wrap}
+:root:not([data-reading]) .notebody {line-height:1.6}
 .notebody a {text-decoration:none;font-weight:550}
 .notebody a:hover {text-decoration:underline}
 .notefoot {margin-top:auto}
@@ -169,10 +223,8 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
 .toast-region:has([data-ms]) {position:static;margin-top:12px}
 #toast-region:has([data-ms]) {position:fixed;margin-top:0}
 .toast button {font-weight:700;text-decoration:underline;min-height:32px}
-.modeseg,.checkline,.modeseg label,.device-list li {display:flex;align-items:center;gap:8px}
-.modeseg,.device-list li {flex-wrap:wrap}
-.modeseg label {min-height:44px;border:1px solid var(--line);border-radius:22px}
-.modeseg label:has(:checked) {background:var(--soft);color:var(--accent)}
+.checkline,.device-list li {display:flex;align-items:center;gap:8px}
+.device-list li {flex-wrap:wrap}
 .device-list {margin:0;padding:0}
 .device-list li {justify-content:space-between}
 .pair-qr {max-width:224px}
@@ -182,14 +234,14 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
 .settingsform input {font-weight:400}
 @media(max-width:1150px) {
   .cols-3 {--cols:2}
-  .layout {grid-template-columns:214px minmax(0,1fr)}
+  .layout {grid-template-columns:min(33%,13.375rem) minmax(0,1fr)}
   .topbar nav a {padding:9px 11px}
 }
 @media(max-width:860px) {
-  :root {--topbar-h:58px}
-  .wrap {margin-top:22px;margin-bottom:calc(110px + env(safe-area-inset-bottom))}
+  :root {--topbar-h:max(58px, 3.625rem);--bottomnav-h:calc(82px + env(safe-area-inset-bottom));scroll-padding-bottom:calc(var(--bottomnav-h) + 8px)}
+  .wrap {margin-top:22px;margin-bottom:calc(var(--bottomnav-h) + 28px)}
   .topbar nav {display:none}
-  .topbar {gap:9px;padding-inline:4%}
+  .topbar {gap:9px;padding-inline:4%;min-height:58px}
   .brand {font-size:1.25rem;gap:6px}
   .brand img {width:28px;height:28px}
   .topbar .linkbtn {font-size:.83rem;padding:6px}
@@ -206,10 +258,11 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
   .bottomnav {position:fixed;bottom:0;left:0;right:0;border-top:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:space-around;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:11}
   .bottomnav a {flex-direction:column;font-size:.76rem;gap:2px;padding:5px 10px;border-radius:17px;min-width:20%}
   .bottomnav .icon {width:22px;height:22px}
-  .toast-region {bottom:calc(82px + env(safe-area-inset-bottom))}
+  .toast-region {bottom:var(--bottomnav-h)}
   .kbdhint,.searchpill kbd {display:none}
   .composer {padding:14px}
-  .composer textarea {font-size:1rem;min-height:72px}
+  .composer textarea {min-height:72px}
+  :root:not([data-reading]) .composer textarea {font-size:1rem}
 }
 @media(max-width:590px) {
   .options button[value="3"] {display:none}
@@ -220,7 +273,7 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
   :is(.cols-2,.cols-3) .chipbtn .icon {width:18px;height:18px}
   :is(.cols-2,.cols-3) .notelist {gap:8px}
   :is(.cols-2,.cols-3) .notemeta {gap:4px 8px}
-  :is(.cols-2,.cols-3) .notebody {font-size:.93rem}
+  :root:not([data-reading]) :is(.cols-2,.cols-3) .notebody {font-size:.93rem}
   :is(.cols-2,.cols-3) .pinflag {margin:0}
   :is(.cols-2,.cols-3) .note:has(.attachment) {grid-column:1/-1}
   .note {padding:13px 14px 5px;gap:8px}
@@ -236,6 +289,24 @@ kbd {background:var(--bg);border:1px solid var(--line);padding:2px 6px;border-ra
   .more summary {padding:8px;font-size:.825rem}
   .notemeta {font-size:.75rem}
   .chipbtn {padding:5px}
+}
+@media(max-width:40em) {
+  :root[data-reading] .list-head {flex-wrap:wrap}
+  :root[data-reading] .filterbar #filters {flex-basis:13rem}
+  :root[data-reading] .dayhead {flex-wrap:wrap}
+  :root[data-reading] .chipbtn {min-width:40px}
+}
+@media(max-width:24em) {
+  .topbar {flex-wrap:wrap}
+  .brand {min-width:0}
+  .bottomnav a {min-width:0;padding-inline:3px;overflow-wrap:anywhere}
+  .list-head,.phonelinks {flex-wrap:wrap}
+  .optgroup {max-width:100%}
+  .order button {overflow-wrap:anywhere}
+}
+@media(forced-colors:active) {
+  :is(.composer,.searchpill):focus-within {outline:2px solid Highlight}
+  [aria-current=page],[aria-pressed=true] {outline:2px solid Highlight}
 }
 @media print {
   .topbar,.sidebar,.bottomnav,.filterbar,.composer,.noteactions,.options,.toast-region {display:none}

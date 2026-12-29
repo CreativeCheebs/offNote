@@ -2,6 +2,7 @@
 // isolated under a scratch test root, while Windows DPAPI uses the real profile.
 // When OFFNOTE_TEST_SIDECAR is set, tests also run against a local
 // stub of the AFFiNE sidecar (see sidecar_stub.py).
+#include "../appearance.h"
 #include "../config.h"
 #include "../delivery.h"
 #include "../draft.h"
@@ -1132,6 +1133,27 @@ static void testSyncTokenStore() {
     CHECK(loadSyncToken().isEmpty());
 }
 
+static void testAppearance() {
+    CHECK(loadAppearance().theme == "dark");
+    const QByteArray configBefore = slurp(configPath());
+    Appearance paper = loadAppearance("paper");
+    CHECK(paper.reading() && paper.noteSize == 18 && paper.spacing == 170 && !paper.strong && !paper.serif);
+    paper.noteSize = 24;
+    paper.spacing = 200;
+    paper.strong = paper.serif = true;
+    CHECK(saveAppearance(paper));
+    CHECK(saveAppearance(loadAppearance("night")));
+    CHECK(loadAppearance().theme == "night" && !loadAppearance().strong);
+    CHECK(saveAppearance(loadAppearance("sage")));
+    CHECK(loadAppearance().theme == "sage" && loadAppearance().noteSize == 18);
+    CHECK(loadAppearance("paper").noteSize == 24 && loadAppearance("paper").spacing == 200);
+    CHECK(loadAppearance("paper").strong && loadAppearance("paper").serif);
+    CHECK(loadAppearance("unknown").theme == "dark");
+    CHECK(saveAppearance({}));
+    CHECK(loadAppearance().theme == "dark");
+    CHECK(slurp(configPath()) == configBefore);
+}
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     // Separate app data from the real profile while leaving APPDATA intact so
@@ -1139,6 +1161,7 @@ int main(int argc, char **argv) {
     QTemporaryDir scratch;
     QStandardPaths::setTestModeEnabled(true);
     qputenv("OFFNOTE_TEST_DATA_DIR", scratch.path().toLocal8Bit());
+    testAppearance();
     testTags();
     testRouting();
     testShortcuts();

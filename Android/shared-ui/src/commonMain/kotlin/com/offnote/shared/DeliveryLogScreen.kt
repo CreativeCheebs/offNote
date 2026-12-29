@@ -169,10 +169,10 @@ private fun DeliveryLogRow(item: NoteListItem) {
                 }
                 Text(
                     item.text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = noteTextStyle(MaterialTheme.typography.bodyMedium),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f, fill = false).readingWidth(),
                 )
             }
             Row(
@@ -191,7 +191,8 @@ private fun DeliveryLogRow(item: NoteListItem) {
                 Text(item.statusDetail, style = MaterialTheme.typography.bodySmall, color = muted)
             }
             if (item.transcription.isNotBlank()) {
-                Text(item.transcription, style = MaterialTheme.typography.bodySmall, color = muted)
+                Text(item.transcription, modifier = Modifier.readingWidth(),
+                    style = noteTextStyle(MaterialTheme.typography.bodySmall), color = muted)
             }
         }
     }

@@ -428,7 +428,7 @@ func (s *Server) logoutPost(w http.ResponseWriter, r *http.Request) {
 
 type pageData struct {
 	Title         string
-	Theme         string
+	Appearance    appearance
 	User          auth.User
 	Tags          []notes.TagCount
 	Pinned        []notes.Note
@@ -584,7 +584,7 @@ func (s *Server) filterFrom(r *http.Request, singleTag string) notes.Filter {
 // Version is shown on the About page and /api/version. Semantic versioning:
 // new features bump MINOR, fixes PATCH, breaking format changes MAJOR.
 // Change notes live in web/CHANGELOG.md.
-const Version = "1.6.0"
+const Version = "1.7.0"
 
 // loginGate is a per-IP fixed window for login and other sensitive actions.
 // bcrypt is deliberately slow, so unbounded guessing is also a CPU-DoS.
@@ -911,7 +911,7 @@ func (s *Server) unarchiveNote(w http.ResponseWriter, r *http.Request, _ auth.Us
 
 func (s *Server) aboutPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
 	s.render(w, "about.html", map[string]interface{}{
-		"Title": "About", "Theme": notes.GetSetting(udb, "theme", "system"), "User": u, "Version": Version,
+		"Title": "About", "Appearance": loadAppearance(udb), "User": u, "Version": Version,
 	})
 }
 
@@ -1006,7 +1006,7 @@ func (s *Server) listData(r *http.Request, u auth.User, udb *sql.DB, f notes.Fil
 		order = "desc"
 	}
 	f.Order = order
-	data := pageData{Title: title, Theme: notes.GetSetting(udb, "theme", "system"),
+	data := pageData{Title: title, Appearance: loadAppearance(udb),
 		User: u, Tags: tags, Pinned: pinned, Searches: searches, Cal: buildCalendar(udb, f, r.URL.Query().Get("cal")),
 		Columns: columns, Order: order, Single: single, ViewName: view}
 	data.Saved = r.URL.Query().Get("saved") == "1"
@@ -1175,7 +1175,7 @@ func (s *Server) settingsReindex(w http.ResponseWriter, r *http.Request, u auth.
 
 func (s *Server) mapPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
 	locs, _ := notes.LocationCounts(udb)
-	s.render(w, "map.html", map[string]interface{}{"Title": "Map", "Theme": notes.GetSetting(udb, "theme", "system"), "User": u, "Locations": locs})
+	s.render(w, "map.html", map[string]interface{}{"Title": "Map", "Appearance": loadAppearance(udb), "User": u, "Locations": locs})
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
@@ -1193,9 +1193,11 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u auth.U
 		account = notes.AccountConfig{}
 	}
 	data := map[string]interface{}{
-		"Title": "Settings",
-		"Theme": notes.GetSetting(udb, "theme", "system"),
-		"User":  u, "Tags": tags,
+		"Title":           "Settings",
+		"Appearance":      loadAppearance(udb),
+		"Themes":          themeChoices(udb),
+		"AppearanceSaved": r.URL.Query().Get("appearance") == "saved",
+		"User":            u, "Tags": tags,
 		"PageSize":     notes.GetSetting(udb, "page_size", "20"),
 		"AutoTag":      notes.GetSetting(udb, "auto_tag", "1"),
 		"EmbedURL":     baseURL,
@@ -1215,6 +1217,16 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u auth.U
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request, u auth.User, udb *sql.DB) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Could not read the form.", http.StatusBadRequest)
+		return
+	}
+	// An older Appearance form also posts a snapshot of the search setup.
+	// Ignore it so changing the theme never overwrites a newer search edit.
+	if r.PostForm.Has("theme") || r.PostForm.Get("section") == "appearance" {
+		s.saveAppearance(w, r, u, udb)
+		return
+	}
 	size := intQuery(r.FormValue("page_size"), 20)
 	if size != 10 && size != 20 && size != 50 {
 		size = 20
@@ -1225,9 +1237,6 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request, u auth.Use
 	}
 	notes.SetSetting(udb, "page_size", strconv.Itoa(size))
 	notes.SetSetting(udb, "auto_tag", auto)
-	if theme := r.FormValue("theme"); theme == "light" || theme == "dark" || theme == "system" {
-		notes.SetSetting(udb, "theme", theme)
-	}
 	embedURL := strings.TrimSpace(r.FormValue("embed_url"))
 	embedModel := strings.TrimSpace(r.FormValue("embed_model"))
 	if err := checkEmbedURL(embedURL); err != nil {

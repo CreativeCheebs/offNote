@@ -13,7 +13,11 @@ object AppearancePrefs {
     const val THEME_DARK = "dark"
     /** Android 12+ "Material You" colours taken from the wallpaper. */
     const val THEME_WALLPAPER = "wallpaper"
-    val THEMES = listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK, THEME_WALLPAPER)
+    const val THEME_PAPER = "paper"
+    const val THEME_SAGE = "sage"
+    const val THEME_NIGHT = "night"
+    val READING_THEMES = listOf(THEME_PAPER, THEME_SAGE, THEME_NIGHT)
+    val THEMES = listOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK, THEME_WALLPAPER) + READING_THEMES
 
     const val OPEN_NEW_NOTE = "new_note"
     const val OPEN_NOTES = "notes"
@@ -30,7 +34,7 @@ object AppearancePrefs {
      * value restored onto an older phone).
      */
     fun parseTheme(raw: String?, sdkInt: Int): String = when (raw) {
-        THEME_LIGHT, THEME_DARK -> raw
+        THEME_LIGHT, THEME_DARK, THEME_PAPER, THEME_SAGE, THEME_NIGHT -> raw
         THEME_WALLPAPER -> if (dynamicColorAvailable(sdkInt)) THEME_WALLPAPER else THEME_SYSTEM
         else -> THEME_SYSTEM
     }
@@ -40,8 +44,8 @@ object AppearancePrefs {
 
     /** Dark or light: System and Wallpaper follow the device's dark mode. */
     fun resolveDark(theme: String, systemDark: Boolean): Boolean = when (theme) {
-        THEME_LIGHT -> false
-        THEME_DARK -> true
+        THEME_LIGHT, THEME_PAPER, THEME_SAGE -> false
+        THEME_DARK, THEME_NIGHT -> true
         else -> systemDark
     }
 
@@ -53,6 +57,9 @@ object AppearancePrefs {
         THEME_LIGHT -> "Light"
         THEME_DARK -> "Dark"
         THEME_WALLPAPER -> "Wallpaper colours"
+        THEME_PAPER -> "Paper"
+        THEME_SAGE -> "Sage"
+        THEME_NIGHT -> "Night"
         else -> "System default"
     }
 

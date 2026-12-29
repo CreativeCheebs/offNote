@@ -7,9 +7,12 @@
 #include "shortcut.h"
 #include "store.h"
 #include "sync.h"
+#include "taghighlighter.h"
 #include "version.h"
 #include "qr/qrcodegen.hpp"
 
+#include <QAbstractTextDocumentLayout>
+#include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -19,11 +22,13 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFontInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QImage>
 #include <QKeyEvent>
+#include <QPainter>
 #include <QPixmap>
 #include <QLabel>
 #include <QLineEdit>
@@ -36,9 +41,12 @@
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QStyleOptionButton>
 #include <QTableWidget>
+#include <QTextEdit>
 #include <QThreadPool>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <windows.h>
@@ -74,11 +82,47 @@ void setTone(QLabel *label, const char *tone, const QString &text) {
 }
 
 QLabel *heading(const QString &title, const QString &hint) {
-    auto *l = new QLabel("<b style='font-size:17px'>" + title + "</b><br><span style='color:#8d94a7'>" + hint + "</span>");
+    const auto size = qMax(13, QFontInfo(QApplication::font()).pointSize() + 4);
+    auto *l = new QLabel(QStringLiteral("<b style='font-size:%1pt'>%2</b><br>%3").arg(size).arg(title, hint));
     l->setTextFormat(Qt::RichText);
     l->setWordWrap(true);
     return l;
 }
+
+// The Windows style drops the arrow and check mark when a custom background
+// is used. Keep the native focus, keyboard and accessibility behaviour and
+// draw just these two indicators with the active palette.
+class SettingsCombo : public QComboBox {
+    void paintEvent(QPaintEvent *event) override {
+        QComboBox::paintEvent(event);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(palette().text().color(), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const int x = width() - 16, y = height() / 2;
+        p.drawPolyline(QPolygon{QPoint(x - 4, y - 2), QPoint(x, y + 2), QPoint(x + 4, y - 2)});
+    }
+};
+
+class SettingsCheck : public QCheckBox {
+public:
+    using QCheckBox::QCheckBox;
+    void paintEvent(QPaintEvent *event) override {
+        QCheckBox::paintEvent(event);
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        const QRect box = style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, this);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(isChecked() ? palette().highlight() : palette().base());
+        p.setPen(isChecked() ? palette().highlight().color() : palette().mid().color());
+        p.drawRoundedRect(box.adjusted(0, 0, -1, -1), 3, 3);
+        if (isChecked()) {
+            p.translate(box.topLeft());
+            p.setPen(QPen(palette().highlightedText().color(), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolyline(QPolygon{QPoint(3, 8), QPoint(6, 11), QPoint(12, 4)});
+        }
+    }
+};
 
 QPushButton *makeButton(const QString &text, const char *role = nullptr) {
     auto *b = new QPushButton(text);
@@ -111,56 +155,53 @@ QString computerName() {
     return QStringLiteral("Windows PC");
 }
 
-const char kStyle[] =
-    "SettingsWindow, QWidget#page { background: #15171d; }"
-    "QWidget { color: #eef0f7; font-size: 13px; }"
-    "QLabel { background: transparent; }"
-    "QLabel[tone=\"error\"] { color: #ff8a7a; }"
-    "QLabel[tone=\"ok\"] { color: #5ae08a; }"
-    "QLabel[tone=\"muted\"] { color: #8d94a7; }"
-    "QLabel[tone=\"warn\"] { color: #f2c46d; }"
-    "QListWidget#nav { background: #101218; border: none; border-right: 1px solid #262a35; padding-top: 8px; outline: 0; }"
-    "QListWidget#nav::item { padding: 10px 18px; color: #aab1c5; border-left: 3px solid transparent; }"
-    "QListWidget#nav::item:selected { background: #1b1e27; color: #ffffff; border-left: 3px solid #8ba0f4; }"
-    "QListWidget#nav::item:hover:!selected { background: #161922; }"
-    "QListWidget#connList { background: #1b1e27; border: 1px solid #2e3340; border-radius: 8px; padding: 4px; outline: 0; }"
-    "QListWidget#connList::item { padding: 8px 10px; border-radius: 6px; }"
-    "QListWidget#connList::item:selected { background: #2b3350; }"
-    "QLineEdit, QComboBox { background: #20242e; border: 1px solid #393f4f; border-radius: 7px; padding: 7px 9px;"
-    " selection-background-color: #5d72c6; min-height: 18px; }"
-    "QLineEdit:hover, QComboBox:hover { border-color: #596278; }"
-    "QLineEdit:focus, QComboBox:focus { border: 1px solid #8ba0f4; }"
-    "QLineEdit[invalid=\"true\"], QComboBox[invalid=\"true\"] { border: 1px solid #e5604f; }"
-    "QLineEdit:read-only { color: #eef0f7; }"
-    "QComboBox::drop-down { border: none; width: 22px; }"
-    "QComboBox QAbstractItemView { background: #20242e; border: 1px solid #393f4f; selection-background-color: #2b3350; outline: 0; }"
-    "QPushButton { background: #262b38; border: 1px solid #3a4152; border-radius: 7px; padding: 7px 14px; }"
-    "QPushButton:hover { background: #2f3546; }"
-    "QPushButton:pressed { background: #202431; }"
-    "QPushButton:disabled { color: #6c7388; background: #1d2029; }"
-    "QPushButton:focus { border: 1px solid #8ba0f4; }"
-    "QCheckBox:focus { color: #ffffff; }"
-    "QCheckBox::indicator:focus { border: 1px solid #8ba0f4; }"
-    "QListWidget:focus { border: 1px solid #8ba0f4; }"
-    "QPushButton[role=\"primary\"] { background: #5d72c6; border-color: #6f84d8; color: #ffffff; font-weight: 600; }"
-    "QPushButton[role=\"primary\"]:hover { background: #6a80d6; }"
-    "QPushButton[role=\"primary\"]:disabled { background: #2c3454; color: #8d94a7; border-color: #2c3454; }"
-    "QPushButton[role=\"danger\"] { color: #ff8a7a; }"
-    "QCheckBox { spacing: 8px; }"
-    "QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #4a5166; border-radius: 4px; background: #20242e; }"
-    "QCheckBox::indicator:checked { background: #5d72c6; border-color: #8ba0f4; }"
-    "QTableWidget { background: #1b1e27; border: 1px solid #2e3340; border-radius: 8px; gridline-color: #262a35;"
-    " alternate-background-color: #1e2230; outline: 0; }"
-    "QTableWidget::item { padding: 5px 8px; }"
-    "QTableWidget::item:selected { background: #2b3350; color: #ffffff; }"
-    "QHeaderView::section { background: #101218; color: #8d94a7; border: none; border-bottom: 1px solid #262a35; padding: 7px 8px; }"
-    "QScrollArea { border: none; background: #15171d; }"
-    "QScrollArea > QWidget > QWidget { background: #15171d; }"
-    "QScrollBar:vertical { background: transparent; width: 10px; }"
-    "QScrollBar::handle:vertical { background: #484f63; border-radius: 5px; min-height: 24px; }"
-    "QScrollBar::add-line, QScrollBar::sub-line { height: 0; }"
-    "QFrame#footer { background: #101218; border-top: 1px solid #262a35; }"
-    "QMessageBox { background: #15171d; }";
+const char kStyle[] = R"qss(
+    QWidget#settings, QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget, QMessageBox { background: @page; }
+    QLabel { background: transparent; color: @ink; }
+    QLabel[tone="error"] { color: @error; }
+    QLabel[tone="ok"] { color: @success; }
+    QLabel[tone="muted"] { color: @muted; }
+    QLabel[tone="warn"] { color: @accent; }
+    QListWidget#nav { background: @surface; border: none; border-right: 1px solid @line; padding-top: 8px; }
+    QListWidget#nav::item { padding: 10px 16px; color: @muted; border-left: 3px solid transparent; }
+    QListWidget#nav::item:selected { background: @soft; color: @accent; border-left: 3px solid @accent; }
+    QListWidget#nav::item:hover:!selected { background: @page; }
+    QListWidget#connList, QFrame#tryBox, QTextEdit#noteSample { background: @surface; border: 1px solid @line; border-radius: 8px; padding: 4px; }
+    QListWidget#connList::item { padding: 8px 10px; border-radius: 6px; }
+    QListWidget#connList::item:selected { background: @soft; color: @ink; }
+    QLineEdit, QComboBox { background: @surface; color: @ink; placeholder-text-color: @muted; border: 1px solid @outline; border-radius: 7px;
+        padding: 7px 9px; selection-background-color: @accent; selection-color: @onAccent; min-height: 18px; }
+    QLineEdit:hover, QComboBox:hover { border-color: @accent; }
+    QLineEdit:focus, QComboBox:focus, QPushButton:focus, QToolButton:focus { border: 2px solid @accent; }
+    QLineEdit[invalid="true"], QComboBox[invalid="true"] { border-color: @error; }
+    QComboBox::drop-down { border: none; width: 22px; }
+    QComboBox QAbstractItemView { background: @surface; color: @ink; border: 1px solid @outline;
+        selection-background-color: @accent; selection-color: @onAccent; }
+    QPushButton, QToolButton { background: @surface; color: @ink; border: 1px solid @outline; border-radius: 7px; padding: 7px 14px; }
+    QPushButton:hover, QToolButton:hover { background: @soft; }
+    QPushButton:pressed, QToolButton:pressed { background: @page; }
+    QPushButton:disabled { color: @muted; background: @page; border-color: @line; }
+    QPushButton[role="primary"] { background: @accent; border-color: @accent; color: @onAccent; font-weight: 600; }
+    QPushButton[role="primary"]:hover, QPushButton[role="primary"]:focus { border-color: @ink; text-decoration: underline; }
+    QPushButton[role="primary"]:disabled { background: @soft; color: @muted; border-color: @line; }
+    QPushButton[role="danger"] { color: @error; }
+    QCheckBox { spacing: 8px; color: @ink; }
+    QCheckBox:focus { color: @accent; text-decoration: underline; }
+    QCheckBox::indicator { width: 16px; height: 16px; background: transparent; }
+    QListWidget#nav:focus, QListWidget#connList:focus, QTableWidget:focus { border: 1px solid @accent; }
+    QTableWidget { background: @surface; color: @ink; border: 1px solid @line; border-radius: 8px;
+        gridline-color: @line; alternate-background-color: @page; }
+    QTableWidget::item { padding: 5px 8px; }
+    QTableWidget::item:selected { background: @soft; color: @ink; }
+    QHeaderView::section { background: @surface; color: @muted; border: none; border-bottom: 1px solid @line; padding: 7px 8px; }
+    QScrollArea { border: none; }
+    QScrollBar:vertical { background: transparent; width: 10px; }
+    QScrollBar::handle:vertical { background: @outline; border-radius: 5px; min-height: 24px; }
+    QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+    QFrame#footer { background: @surface; border-top: 1px solid @line; }
+    QTextEdit#noteSample { padding: 10px; color: @ink; selection-background-color: @accent; selection-color: @onAccent; }
+    QToolTip { color: @ink; background: @surface; border: 1px solid @outline; padding: 6px; }
+)qss";
 
 }  // namespace
 
@@ -195,13 +236,19 @@ protected:
 };
 
 SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()> appliedCallback,
-                               std::function<void()> retry, std::function<void()> sync)
-    : draft(initial), applied(std::move(appliedCallback)), retryNow(std::move(retry)), syncNow(std::move(sync)) {
+                               std::function<void()> retry, std::function<void()> sync, const Appearance &initialAppearance,
+                               std::function<void(const Appearance &)> changed)
+    : draft(initial), applied(std::move(appliedCallback)), retryNow(std::move(retry)), syncNow(std::move(sync)),
+      appearance(initialAppearance), colors(themeColors(appearance)), onAppearanceChanged(std::move(changed)) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle("Offnote Settings");
     resize(820, 600);
     setMinimumSize(700, 500);
-    setStyleSheet(kStyle);
+    setObjectName("settings");
+    QFont uiFont = font();
+    uiFont.setPointSizeF(qMax(10.0, uiFont.pointSizeF()));
+    setFont(uiFont);
+    setStyleSheet(colors.css(kStyle));
     autostartWanted = autostartEnabled();
     loadedShared = sharedSectionsYaml(draft);
     rememberSavedFolders();
@@ -222,10 +269,10 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     body->setSpacing(0);
     nav = new QListWidget();
     nav->setObjectName("nav");
-    nav->setFixedWidth(170);
+    nav->setFixedWidth(qMax(170, fontMetrics().horizontalAdvance("Sign in a phone") + 50));
     nav->setAccessibleName("Settings sections");
     nav->setFocusPolicy(Qt::TabFocus);
-    for (const char *name : {"Destinations", "Routing", "Shortcuts", "General", "Sync", "Sign in a phone", "Delivery log", "About"}) nav->addItem(name);
+    for (const char *name : {"Destinations", "Routing", "Shortcuts", "Appearance", "General", "Sync", "Sign in a phone", "Delivery log", "About"}) nav->addItem(name);
     body->addWidget(nav);
 
     stack = new QStackedWidget();
@@ -233,6 +280,7 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     stack->addWidget(buildConnectionsPage());
     stack->addWidget(buildRoutingPage());
     stack->addWidget(buildShortcutsPage());
+    stack->addWidget(buildAppearancePage());
     stack->addWidget(buildGeneralPage());
     stack->addWidget(buildSyncPage());
     stack->addWidget(buildPhoneLoginPage());
@@ -263,6 +311,13 @@ SettingsWindow::SettingsWindow(const AppConfig &initial, std::function<QString()
     footerLayout->addWidget(closeButton);
     outer->addWidget(footer);
 
+    // Windows accessibility clients can select a section without moving the
+    // list's current index. Keep the displayed page in sync with that selection.
+    connect(nav, &QListWidget::itemSelectionChanged, this, [this] {
+        const auto selected = nav->selectedItems();
+        if (selected.size() == 1 && nav->currentItem() != selected.first())
+            nav->setCurrentItem(selected.first(), QItemSelectionModel::NoUpdate);
+    });
     connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     connect(nav, &QListWidget::currentRowChanged, this, [this](int row) {
         hideQrCode();  // never left on screen behind another page
@@ -465,7 +520,7 @@ QWidget *SettingsWindow::buildConnectionsPage() {
     nameEdit = new QLineEdit();
     nameEdit->setAccessibleName("Connection name");
     nameEdit->setPlaceholderText("e.g. personal");
-    typeCombo = new QComboBox();
+    typeCombo = new SettingsCombo();
     typeCombo->setAccessibleName("Connection type");
     typeCombo->addItem("Markdown folder", "markdown");
     typeCombo->addItem("Obsidian vault", "obsidian");
@@ -493,7 +548,7 @@ QWidget *SettingsWindow::buildConnectionsPage() {
     tokenEdit->setAccessibleName("Access key");
     tokenEdit->setEchoMode(QLineEdit::Password);
     tokenEdit->setPlaceholderText("Ask whoever set up your AFFiNE server");
-    auto *showToken = new QCheckBox("Show");
+    auto *showToken = new SettingsCheck("Show");
     showToken->setAccessibleName("Show access key");
     tokenLayout->addWidget(tokenEdit, 1);
     tokenLayout->addWidget(showToken);
@@ -673,7 +728,7 @@ void SettingsWindow::refreshConnectionState() {
         QListWidgetItem *item = connList->item(i);
         const bool bad = !validateConnection(c).isEmpty() || duplicate[i];
         item->setText(c.name.isEmpty() ? "(unnamed)" : c.name);
-        item->setForeground(bad ? QColor("#ff8a7a") : QColor("#eef0f7"));
+        item->setForeground(QColor(bad ? colors.error : colors.ink));
     }
     const int row = connList->currentRow();
     if (row < 0 || row >= draft.connections.size()) return;
@@ -749,7 +804,7 @@ QWidget *SettingsWindow::buildRoutingPage() {
 
     auto *defaultRow = new QHBoxLayout();
     defaultRow->addWidget(new QLabel("Default connection"));
-    defaultCombo = new QComboBox();
+    defaultCombo = new SettingsCombo();
     defaultCombo->setAccessibleName("Default connection");
     defaultCombo->setMinimumWidth(240);
     defaultRow->addWidget(defaultCombo);
@@ -773,11 +828,11 @@ QWidget *SettingsWindow::buildRoutingPage() {
     root->addLayout(addRow);
 
     auto *tryBox = new QFrame();
-    tryBox->setStyleSheet("QFrame { background: #1b1e27; border: 1px solid #2e3340; border-radius: 8px; }"
-                          "QLabel { border: none; }");
+    tryBox->setObjectName("tryBox");
     auto *tryLayout = new QVBoxLayout(tryBox);
     tryLayout->addWidget(new QLabel("<b>Try it</b> - type a sample note to see where it would go"));
     previewEdit = new QLineEdit();
+    previewEdit->setFont(appearance.reading() ? noteFont(appearance) : font());
     previewEdit->setAccessibleName("Sample note");
     previewEdit->setPlaceholderText("e.g. #work call the dentist");
     previewLabel = new QLabel();
@@ -841,7 +896,7 @@ void SettingsWindow::rebuildRouting() {
         tag->setPlaceholderText("tag, without the #");
         tag->setMaximumWidth(220);
         auto *arrow = new QLabel("goes to");
-        auto *target = new QComboBox();
+        auto *target = new SettingsCombo();
         target->setAccessibleName("Connection for this tag");
         target->setMinimumWidth(200);
         fill(target, draft.tagRoutes[i].connection);
@@ -948,6 +1003,133 @@ QWidget *SettingsWindow::buildShortcutsPage() {
     return page;
 }
 
+// ----------------------------------------------------------------- Appearance
+
+QWidget *SettingsWindow::buildAppearancePage() {
+    auto *scroll = new QScrollArea();
+    scroll->setWidgetResizable(true);
+    auto *page = new QWidget();
+    scroll->setWidget(page);
+    auto *root = new QVBoxLayout(page);
+    root->setContentsMargins(24, 20, 24, 16);
+    root->setSpacing(14);
+    root->addWidget(heading("Appearance", "Changes apply right away and are saved on this PC."));
+
+    auto *picker = new SettingsCombo();
+    picker->setAccessibleName("Theme");
+    picker->setIconSize({32, 22});
+    for (const auto &id : {"dark", "paper", "sage", "night"}) {
+        const auto c = themeColors(Appearance{id});
+        QPixmap swatch(64, 44);
+        swatch.setDevicePixelRatio(2);
+        swatch.fill(Qt::transparent);
+        QPainter painter(&swatch);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QColor(c.outline));
+        painter.setBrush(QColor(c.surface));
+        painter.drawRoundedRect(1, 1, 30, 20, 4, 4);
+        painter.setPen(QColor(c.ink));
+        painter.drawText(QRect(1, 1, 30, 20), Qt::AlignCenter, "Aa");
+        painter.end();
+        QString label(id);
+        label[0] = label.front().toUpper();
+        picker->addItem(QIcon(swatch), label, id);
+    }
+    auto *themeRow = new QFormLayout();
+    themeRow->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    themeRow->addRow("&Theme", picker);
+    root->addLayout(themeRow);
+    auto *hint = new QLabel("Paper, Sage and Night each remember their own reading options.");
+    hint->setProperty("tone", "muted");
+    hint->setWordWrap(true);
+    root->addWidget(hint);
+
+    auto *sample = new QTextEdit();
+    sample->setReadOnly(true);
+    sample->setObjectName("noteSample");
+    sample->setAccessibleName("Sample note");
+    sample->setFocusPolicy(Qt::NoFocus);
+    sample->setUndoRedoEnabled(false);
+    sample->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    sample->setPlainText("Take the long way home. #walk\nPick up bread at the corner shop.");
+    auto *tags = new TagHighlighter(sample->document());
+    connect(sample->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+            sample, [sample](const QSizeF &s) { sample->setFixedHeight(qCeil(s.height()) + 24); });
+    root->addWidget(sample);
+
+    auto *disclosure = new QToolButton();
+    disclosure->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    disclosure->setArrowType(Qt::RightArrow);
+    disclosure->setCheckable(true);
+    disclosure->setText("Reading options");
+    root->addWidget(disclosure, 0, Qt::AlignLeft);
+
+    auto *options = new QWidget();
+    auto *fields = new QFormLayout(options);
+    fields->setContentsMargins(0, 0, 0, 0);
+    fields->setVerticalSpacing(10);
+    fields->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    auto addChoice = [fields](const QString &name, const QStringList &items) {
+        auto *combo = new SettingsCombo();
+        combo->setAccessibleName(name);
+        combo->addItems(items);
+        fields->addRow(name, combo);
+        return combo;
+    };
+    auto *size = addChoice("Note size", {"Standard", "Large", "Extra large"});
+    auto *spacing = addChoice("Line spacing", {"Compact", "Relaxed", "Wide"});
+    auto *face = addChoice("Typeface", {"Sans serif", "Serif"});
+    auto *contrast = new SettingsCheck("Stronger contrast");
+    fields->addRow(contrast);
+    auto *reset = makeButton("Reset reading options");
+    fields->addRow(reset);
+    root->addWidget(options);
+    auto *problem = new QLabel("Could not save appearance. Check that your data folder is writable.");
+    problem->setProperty("tone", "error");
+    problem->setWordWrap(true);
+    problem->hide();
+    root->addWidget(problem);
+    root->addStretch();
+
+    const auto refresh = [=] {
+        const QSignalBlocker b1(picker), b2(size), b3(spacing), b4(face), b5(contrast);
+        picker->setCurrentIndex(picker->findData(appearance.theme));
+        size->setCurrentIndex((appearance.noteSize - 18) / 3);
+        spacing->setCurrentIndex((appearance.spacing - 140) / 30);
+        face->setCurrentIndex(appearance.serif ? 1 : 0);
+        contrast->setChecked(appearance.strong);
+        disclosure->setVisible(appearance.reading());
+        options->setVisible(appearance.reading() && disclosure->isChecked());
+        styleNoteEditor(sample, tags, appearance);
+        previewEdit->setFont(appearance.reading() ? noteFont(appearance) : font());
+    };
+    const auto change = [=](const Appearance &next) {
+        appearance = next;
+        problem->setVisible(!saveAppearance(appearance));
+        colors = themeColors(appearance);
+        onAppearanceChanged(appearance);
+        setStyleSheet(colors.css(kStyle));
+        refreshConnectionState();
+        refresh();
+    };
+    const auto updateReading = [=] {
+        change({appearance.theme, 18 + 3 * size->currentIndex(), 140 + 30 * spacing->currentIndex(),
+                face->currentIndex() == 1, contrast->isChecked()});
+    };
+    connect(picker, &QComboBox::currentIndexChanged, page, [=] { change(loadAppearance(picker->currentData().toString())); });
+    connect(disclosure, &QToolButton::toggled, page, [=](bool expanded) {
+        disclosure->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        options->setVisible(expanded);
+    });
+    for (auto *combo : {size, spacing, face})
+        connect(combo, &QComboBox::currentIndexChanged, page, updateReading);
+    connect(contrast, &QCheckBox::toggled, page, updateReading);
+    connect(reset, &QPushButton::clicked, page, [=] { change({appearance.theme}); });
+    refresh();
+    return scroll;
+}
+
 // -------------------------------------------------------------------- General
 
 QWidget *SettingsWindow::buildGeneralPage() {
@@ -957,15 +1139,15 @@ QWidget *SettingsWindow::buildGeneralPage() {
     root->setSpacing(14);
     root->addWidget(heading("General", "Startup and where your data lives."));
 
-    auto *startup = new QCheckBox("Start Offnote when I sign in to Windows");
+    auto *startup = new SettingsCheck("Start Offnote when I sign in to Windows");
     startup->setAccessibleName("Start with Windows");
     startup->setChecked(autostartWanted);
     root->addWidget(startup);
     connect(startup, &QCheckBox::toggled, this, [this](bool on) { autostartWanted = on; markDirty(); });
 
-    auto *where = new QLabel(QStringLiteral("<b>Data folder</b><br><span style='color:#8d94a7'>%1</span><br><br>"
-                                            "<b>Config file</b><br><span style='color:#8d94a7'>%2</span><br><br>"
-                                            "<b>Note outbox</b><br><span style='color:#8d94a7'>%3</span>")
+    auto *where = new QLabel(QStringLiteral("<b>Data folder</b><br>%1<br><br>"
+                                            "<b>Config file</b><br>%2<br><br>"
+                                            "<b>Note outbox</b><br>%3")
                                  .arg(QDir::toNativeSeparators(dataDir()).toHtmlEscaped(),
                                       QDir::toNativeSeparators(configPath()).toHtmlEscaped(),
                                       QDir::toNativeSeparators(dbPath()).toHtmlEscaped()));
@@ -1080,7 +1262,7 @@ QWidget *SettingsWindow::buildSyncPage() {
     syncStatus->setProperty("tone", "muted");
     root->addWidget(syncStatus);
 
-    downloadAudioCheck = new QCheckBox("Download audio recordings");
+    downloadAudioCheck = new SettingsCheck("Download audio recordings");
     downloadAudioCheck->setAccessibleName("Download audio recordings");
     downloadAudioCheck->setChecked(draft.downloadAudio);
     root->addWidget(downloadAudioCheck);
@@ -1442,6 +1624,9 @@ void SettingsWindow::refreshOutbox() {
     outboxMore->setVisible(hasMore);
     outboxAll->setVisible(hasMore);
     if (hasMore) outboxAll->setText(QStringLiteral("Load all (%1)").arg(total));
+    const QFont bodyFont = appearance.reading() ? noteFont(appearance) : font();
+    outboxTable->verticalHeader()->setDefaultSectionSize(QFontMetrics(bodyFont).height() + 16);
+    outboxTable->setWordWrap(false);
     outboxTable->setRowCount(shown);
     for (int i = 0; i < rows.size(); ++i) {
         const NoteRow &r = rows[i];
@@ -1450,7 +1635,7 @@ void SettingsWindow::refreshOutbox() {
         auto *time = new QTableWidgetItem(when.isValid() ? when.toString("yyyy-MM-dd HH:mm") : r.createdAt);
         auto *state = new QTableWidgetItem(status);
         if (!r.processed && !r.error.isEmpty()) state->setToolTip(r.error.left(300).toHtmlEscaped());
-        state->setForeground(r.processed ? QColor("#5ae08a") : r.error.isEmpty() ? QColor("#8ba0f4") : QColor("#ff8a7a"));
+        state->setForeground(QColor(r.processed ? colors.success : r.error.isEmpty() ? colors.accent : colors.error));
         auto *dest = new QTableWidgetItem(r.targets.isEmpty() ? "-" : r.targets.split(',').join(", "));
         QString firstLine = r.data.section('\n', 0, 0);
         if (r.kind == "voice") {
@@ -1462,7 +1647,10 @@ void SettingsWindow::refreshOutbox() {
         }
         auto *note = new QTableWidgetItem(firstLine);
         note->setData(Qt::AccessibleTextRole, firstLine);
-        note->setToolTip("<p style='white-space:pre'>" + r.data.left(600).toHtmlEscaped() + "</p>");
+        note->setFont(bodyFont);
+        note->setToolTip(QStringLiteral("<p style='white-space:pre-wrap; font-family:%1; font-size:%2pt; line-height:%3%'>%4</p>")
+                            .arg(bodyFont.family()).arg(bodyFont.pointSizeF()).arg(appearance.reading() ? appearance.spacing : 120)
+                            .arg(r.data.left(600).toHtmlEscaped()));
         outboxTable->setItem(i, 0, time);
         outboxTable->setItem(i, 1, state);
         outboxTable->setItem(i, 2, dest);

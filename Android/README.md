@@ -24,9 +24,12 @@ note waits and is retried automatically. Nothing is lost.
   Both group notes by day. Tap a hashtag to filter or search within a filter.
   Offnote remembers your view on this phone. Settings → More → **Delivery log** shows whether each note was sent,
   is waiting, or was not sent, with **Try again**.
-- **Appearance**: Settings → Appearance picks the theme (System, Light, Dark,
-  or Wallpaper colours on Android 12+) and whether the app icon opens a new
-  note (default) or your notes. Saved on the phone only, not in the config.
+- **Appearance**: Settings → Appearance offers System, Light, Dark, Wallpaper
+  colours (Android 12+), Paper, Sage and Night. Select Paper, Sage or Night to
+  preview the theme and open **Reading options**. Each remembers its own note
+  size, line spacing, typeface and contrast on this phone. Use **Reset reading
+  options** to restore just that theme's defaults. **Open app to**
+  chooses what the launcher icon opens.
 - Markdown folders are filed by your PC: the phone keeps any it finds in the
   config (shown read-only) but only adds AFFiNE connections.
 

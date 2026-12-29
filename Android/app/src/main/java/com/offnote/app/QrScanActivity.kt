@@ -3,6 +3,7 @@ package com.offnote.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -18,6 +19,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -26,6 +28,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
+import com.offnote.shared.readingColorScheme
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -90,13 +93,13 @@ class QrScanActivity : ComponentActivity() {
         }
         root.addView(previewView)
 
-        // Follows the in-app theme choice (System / Light / Dark), not only the system.
         val night = DevicePrefs.isDark(this)
+        val reading = DevicePrefs.readingOptions?.let { readingColorScheme(DevicePrefs.theme, it.strongerContrast) }
         hintView = TextView(this).apply {
             text = "Point the camera at the sign-in code on the website or your PC."
             textSize = 16f
-            setTextColor(if (night) 0xFFEEF0F7.toInt() else 0xFF15171D.toInt())
-            setBackgroundColor(if (night) 0xCC101218.toInt() else 0xCCFFFFFF.toInt())
+            setTextColor(reading?.onSurface?.toArgb() ?: if (night) 0xFFEEF0F7.toInt() else 0xFF15171D.toInt())
+            setBackgroundColor(reading?.surface?.toArgb() ?: if (night) 0xCC101218.toInt() else 0xCCFFFFFF.toInt())
             setPadding(32, 24, 32, 24)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -109,6 +112,10 @@ class QrScanActivity : ComponentActivity() {
         val cancel = Button(this).apply {
             text = "Cancel"
             contentDescription = "Cancel scanning"
+            if (reading != null) {
+                backgroundTintList = ColorStateList.valueOf(reading.primary.toArgb())
+                setTextColor(reading.onPrimary.toArgb())
+            }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,

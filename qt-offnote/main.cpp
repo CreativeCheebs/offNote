@@ -7,6 +7,7 @@
 #include "store.h"
 #include "sync.h"
 #include "taghighlighter.h"
+#include "theme.h"
 
 #include <QAbstractNativeEventFilter>
 #include <QAction>
@@ -40,7 +41,8 @@ class CaptureWindow : public QWidget {
 public:
     std::function<void()> onSaved;  // called after a note has been written to the outbox
 
-    CaptureWindow() {
+    explicit CaptureWindow(const Appearance &initial) {
+        setObjectName("capture");
         setWindowTitle("Offnote");
         setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
         resize(480, 250);
@@ -59,12 +61,13 @@ public:
         body->addWidget(eyebrow);
         editor = new QTextEdit();
         editor->setAcceptRichText(false);
-        new TagHighlighter(editor->document());
+        tagHighlight = new TagHighlighter(editor->document());
         editor->setPlaceholderText("What’s on your mind?");
         body->addWidget(editor, 1);
         auto *footer = new QHBoxLayout();
         status = new QLabel();
         status->setObjectName("status");
+        status->setWordWrap(true);
         footer->addWidget(status, 1);
         draftLabel = new QLabel();
         draftLabel->setObjectName("draft");
@@ -79,8 +82,7 @@ public:
         followTimer.start();
         saveTimer.setSingleShot(true);
         connect(&saveTimer, &QTimer::timeout, this, [this] {
-            editor->setStyleSheet(QString());
-            status->setStyleSheet(QString());
+            setFeedback(Hint);
             status->setText(hint);
             hideNote();
         });
@@ -112,21 +114,30 @@ public:
         connect(fade, &QPropertyAnimation::finished, this, [this] {
             if (hiding) { hide(); setWindowOpacity(1.0); hiding = false; }
         });
-        setStyleSheet(
-            "CaptureWindow { background: #15171d; border: 1px solid #363b48; }"
-            "QFrame#content { background: #15171d; }"
-            "QLabel { background: transparent; color: #eef0f7; }"
-            "QLabel#eyebrow { color: #8296e8; font-size: 10px; font-weight: 800; letter-spacing: 2px; }"
-            "QLabel#status { color: #8d94a7; font-size: 9px; font-weight: 600; }"
-            "QLabel#draft { color: #8d94a7; font-size: 9px; }"
-            "QTextEdit { background: #20242e; color: #f2f3f7; border: 1px solid #393f4f;"
-            " border-radius: 10px; padding: 11px; font-size: 15px; selection-background-color: #5d72c6; }"
-            "QTextEdit:hover { border-color: #596278; }"
-            "QTextEdit:focus { border: 1px solid #8ba0f4; }"
-            "QScrollBar:vertical { background: #20242e; width: 9px; }"
-            "QScrollBar::handle:vertical { background: #555d70; border-radius: 4px; min-height: 20px; }"
-            "QScrollBar::handle:vertical:hover { background: #7a849c; }"
-        );
+        connect(editor, &QTextEdit::redoAvailable, this, [this](bool available) {
+            if (!available) styleNoteEditor(editor, tagHighlight, appearance);
+        }, Qt::QueuedConnection);
+        applyAppearance(initial);
+    }
+    void applyAppearance(const Appearance &a) {
+        colors = themeColors(a);
+        appearance = a;
+        fade->setDuration(a.reading() ? 0 : 70);
+        setStyleSheet(colors.css(
+            "QWidget#capture { background: @line; }"
+            "QFrame#content { background: @page; }"
+            "QLabel { background: transparent; color: @ink; }"
+            "QLabel#eyebrow { color: @accent; font-weight: 700; letter-spacing: 2px; }"
+            "QLabel#status, QLabel#draft { color: @muted; }"
+            "QTextEdit { background: @surface; color: @ink; placeholder-text-color: @muted; border: 1px solid @outline;"
+            " border-radius: 10px; padding: 11px; selection-background-color: @accent; selection-color: @onAccent; }"
+            "QTextEdit:hover, QTextEdit:focus { border-color: @accent; }"
+            "QScrollBar:vertical { background: @surface; width: 9px; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+            "QScrollBar::handle:vertical { background: @outline; border-radius: 4px; min-height: 20px; }"
+            "QScrollBar::handle:vertical:hover { background: @accent; }"));
+        styleNoteEditor(editor, tagHighlight, a);
+        setFeedback(feedback);
     }
     // The footer hint follows the configured shortcut; empty text means no global hotkey.
     void setHotkey(const QString &text, const QString &saveText = "Alt+Enter") {
@@ -136,7 +147,7 @@ public:
         if (saveText != "Alt+Enter" && saveText != "Ctrl+Enter") save += " OR " + saveText.toUpper().replace("+", " + ");
         hint = open + "    ·    " + save + "  TO SAVE    ·    ESC  TO HIDE";
         status->setText(hint);
-        status->setStyleSheet(QString());
+        setFeedback(Hint);
     }
     void setSaveShortcut(const Shortcut &s) { saveShortcut = s; }
     void showNotice(const QString &text) { status->setText(text); }
@@ -169,8 +180,7 @@ public:
     }
     void openNote() {
         saveTimer.stop();  // a reopen must not be hidden by the previous save's timer
-        editor->setStyleSheet(QString());
-        status->setStyleSheet(QString());
+        setFeedback(Hint);
         status->setText(hint);
         fade->stop();
         hiding = false;
@@ -223,16 +233,23 @@ private:
         if (key->modifiers() & Qt::MetaModifier) mods |= kModWin;
         return mods == saveShortcut.mods;
     }
-    // Small confirmation: the note box flashes green and the status says so, then the
-    // window fades away. Cleared again before the next open.
+    enum Feedback { Hint, Saved, Error };
+    void setFeedback(Feedback state) {
+        feedback = state;
+        // A quiet border and message keep the reading surface steady on save.
+        editor->setStyleSheet(state == Saved ? colors.css(
+            "QTextEdit, QTextEdit:hover, QTextEdit:focus { border: 2px solid @success; " +
+            QString(appearance.reading() ? "}" : "background: #173e2b; }")) : QString());
+        status->setStyleSheet(state == Hint ? QString() : colors.css(state == Saved
+            ? "QLabel#status { color: @success; font-weight: bold; }" : "QLabel#status { color: @error; }"));
+    }
     void showSaved(const QString &message, int holdMs) {
-        editor->setStyleSheet("QTextEdit, QTextEdit:hover, QTextEdit:focus { background: #173e2b; border: 3px solid #5ae08a; }");
-        status->setStyleSheet("QLabel#status { color: #5ae08a; font-size: 14px; font-weight: bold; }");
+        setFeedback(Saved);
         status->setText(message);
         saveTimer.start(holdMs);
     }
     void showError(const QString &message) {
-        status->setStyleSheet("QLabel#status { color: #ff8a7a; }");
+        setFeedback(Error);
         status->setText(message);
     }
     void hideNote() {
@@ -268,6 +285,8 @@ private:
         draftTimer.stop();
         clearDraft(draftPath());
         editor->clear();
+        // clear() drops the paragraph format along with the saved note.
+        styleNoteEditor(editor, tagHighlight, appearance);
         draftChanged = false;
         draftLabel->hide();
         if (!configOk) showSaved("Saved locally. config.yaml has a problem: open Settings from the tray", 1800);
@@ -276,6 +295,10 @@ private:
         if (onSaved) onSaved();
     }
     QTextEdit *editor;
+    TagHighlighter *tagHighlight;
+    ThemeColors colors;
+    Feedback feedback = Hint;
+    Appearance appearance;
     QLabel *status;
     QPropertyAnimation *fade;
     QTimer saveTimer;
@@ -316,7 +339,9 @@ int main(int argc, char **argv) {
     const QIcon icon(":/app.png");
     app.setWindowIcon(icon);
 
-    CaptureWindow window;
+    Appearance appearance = loadAppearance();
+    app.setPalette(themeColors(appearance).palette());
+    CaptureWindow window(appearance);
     HotkeyFilter filter(&window);
     app.installNativeEventFilter(&filter);
     const HWND hwnd = reinterpret_cast<HWND>(window.winId());
@@ -384,7 +409,11 @@ int main(int argc, char **argv) {
                 const QString warning = applyConfig();
                 sync.kick();
                 return warning;
-            }, [&] { delivery.kick(); }, [&] { sync.kick(); });
+            }, [&] { delivery.kick(); }, [&] { sync.kick(); }, appearance, [&](const Appearance &changed) {
+                appearance = changed;
+                app.setPalette(themeColors(appearance).palette());
+                window.applyAppearance(appearance);
+            });
         }
         settings->showPage(page);
     };

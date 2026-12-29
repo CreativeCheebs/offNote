@@ -17,16 +17,19 @@ the note waits and is retried automatically. Nothing is lost.
   goes to whatever you linked to `work`. Notes with no matching tag go to your
   default destination.
 
+[Download Offnote for Windows or Android](https://creativecheebs.github.io/offNote/get-started.html) ·
+[Try the reading themes](https://creativecheebs.github.io/offNote/features.html#reading-themes) ·
+[Self-host the web app](web/README.md#deploy)
+
 ## Install the Windows app
 
-Download the latest `Offnote-*-Windows-x64-Setup.exe` from the GitHub Releases page and
-run it. It installs for your Windows user and adds Offnote to the Start menu.
+[Download the Windows installer](https://creativecheebs.github.io/offNote/get-started.html#windows)
+and run it. It installs for your Windows user and adds Offnote to the Start menu.
 Your notes and settings remain in `%APPDATA%\QuickNote` when you uninstall.
 
 The release is signed with a local self-signed certificate. Windows may show a
 SmartScreen warning because the certificate is not issued by a trusted authority.
-The portable ZIP is also available on the Releases page; extract the whole folder
-and run `Offnote.exe`.
+For the portable ZIP, extract the whole folder and run `Offnote.exe`.
 
 To build from source instead (about five minutes):
 
@@ -55,7 +58,7 @@ tick "Start Offnote when I sign in to Windows", then **Save**.
 | See what was delivered or is waiting | Right-click the tray icon, **Outbox** |
 | Retry waiting notes now | Right-click the tray icon, **Retry pending now** |
 
-A green flash and "Saved to local outbox" confirm a save. Recognized hashtags use the same teal highlight as you type, matching the tags used for routing. The tray icon tooltip
+The footer confirms when the note is saved locally. Recognized hashtags are highlighted as you type, matching the tags used for routing. The tray icon tooltip
 shows how many notes are still waiting to be delivered. The retry action appears when a delivery has failed. Destination timestamps reflect when the note was saved, including after a retry.
 
 New notes use the same timestamped bullet format in Markdown, Obsidian, Logseq,
@@ -64,6 +67,18 @@ same bullet. Existing entries are left as they are. Update the AFFiNE sidecar
 alongside the desktop app to render new entries as native bullets.
 
 Offnote keeps one running instance so the global shortcut remains available.
+
+## Reading themes
+
+Open **Settings → Appearance** in the web, Android or Windows app. Choose
+**Paper** for warm cream, **Sage** for a muted green surface or **Night** for
+light text on charcoal. Your current theme stays in place until you choose one.
+
+Open **Reading options** to change note size, line spacing, typeface or contrast.
+Each theme remembers its own choices. **Reset reading options** restores just
+the selected theme. On the web, use **Save theme** to apply the preview to your
+account. On Android and Windows, changes apply immediately on that device.
+Theme choices leave saved notes, exports and destination formatting unchanged.
 
 ## Choosing where notes go (Settings)
 
@@ -104,14 +119,14 @@ your token unencrypted.
 
 ## Install the Android app
 
-1. Install the Android SDK tooling, then from the `Android` folder run
-   `./gradlew assembleDebug`.
-2. With your phone connected, run
-   `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
-3. Open Offnote once and allow notifications. In **Settings**, either paste your
-   connections and routing (same format as the Windows `config.yaml`) or tap
-   **Scan QR from desktop** and point the camera at the code in the desktop
-   app's Settings, **Phone login** page.
+1. [Download the signed Android APK](https://creativecheebs.github.io/offNote/get-started.html#android)
+   and open it on your phone. If prompted, allow installation from the app you used to open it.
+2. Open Offnote and allow notifications for quick capture.
+3. Choose a destination in **Settings**. To connect your account, open **Settings → Sign in a phone**
+   on the web or Windows, then choose **Scan QR to sign in** on your phone.
+
+See the [Android developer guide](Android/README.md) to build from source.
+Debug builds use a different signature. Use a separate test device or emulator for those builds.
 
 A persistent notification then lets you capture a note from the lockscreen. On
 a phone with a screen lock you may need to unlock first; that is an Android

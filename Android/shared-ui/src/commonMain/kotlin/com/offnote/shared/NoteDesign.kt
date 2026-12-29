@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.offnote.shared.settings.SettingsLogic
@@ -53,9 +54,14 @@ internal fun highlightedNote(
     text: AnnotatedString,
     color: Color,
     onTag: ((String) -> Unit)? = null,
+    underlineLinks: Boolean = false,
 ): AnnotatedString = buildAnnotatedString {
     append(text)
-    val style = SpanStyle(color = color, fontWeight = FontWeight.Medium)
+    val style = SpanStyle(
+        color = color,
+        fontWeight = FontWeight.Medium,
+        textDecoration = if (underlineLinks && onTag != null) TextDecoration.Underline else null,
+    )
     SettingsLogic.forEachTag(text.text) { start, end ->
         addStyle(style, start, end)
         if (onTag != null) {

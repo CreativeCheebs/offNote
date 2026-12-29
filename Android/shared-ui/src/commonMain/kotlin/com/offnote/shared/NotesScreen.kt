@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -106,8 +107,10 @@ fun NotesScreen(
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val short = maxHeight < 360.dp
             val showFilters = options.size > 1 && maxHeight >= 270.dp
-            val largeType = LocalDensity.current.fontScale > 1.25f
+            val largeType = LocalDensity.current.fontScale > 1.25f ||
+                (LocalReadingOptions.current?.size?.sizeSp ?: 0) >= 21
             val compact = maxWidth < 355.dp
+            val compactEntry = maxWidth < 320.dp * LocalDensity.current.fontScale || (largeType && maxWidth < 390.dp)
             Column(Modifier.fillMaxSize()) {
                 if (!short) {
                     Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 10.dp).heightIn(min = 64.dp),
@@ -146,7 +149,7 @@ fun NotesScreen(
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                                     selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
                                 ),
-                                border = if (activeFilter == option.id) null else cardBorder(),
+                                border = if (activeFilter == option.id) null else inputBorder(),
                             )
                         }
                     }
@@ -189,7 +192,7 @@ fun NotesScreen(
                         }
                     }
                 }
-                QuickEntry(onNewNote, onQuickSave) {
+                QuickEntry(onNewNote, onQuickSave, compactEntry) {
                     resetSearch()
                     scope.launch { grid.scrollToItem(0) }
                 }
@@ -215,7 +218,7 @@ fun NotesScreen(
 @Composable
 private fun SearchNotes(query: String, onChange: (String) -> Unit, focus: FocusRequester, onSubmit: () -> Unit) {
     Surface(
-        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest, border = cardBorder(),
+        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest, border = inputBorder(),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 49.dp),
     ) {
         Row(Modifier.padding(start = 15.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -238,16 +241,21 @@ private fun SearchNotes(query: String, onChange: (String) -> Unit, focus: FocusR
 }
 
 @Composable
-private fun FieldHint(text: String, hint: String, inner: @Composable () -> Unit) {
+private fun FieldHint(
+    text: String,
+    hint: String,
+    inner: @Composable () -> Unit,
+    style: TextStyle = LocalTextStyle.current,
+) {
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
         if (text.isEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
         inner()
     }
 }
 
 @Composable
-private fun QuickEntry(onNewNote: () -> Unit, save: suspend (String) -> Boolean, onSaved: () -> Unit) {
+private fun QuickEntry(onNewNote: () -> Unit, save: suspend (String) -> Boolean, compact: Boolean, onSaved: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var failed by rememberSaveable { mutableStateOf(false) }
@@ -270,31 +278,37 @@ private fun QuickEntry(onNewNote: () -> Unit, save: suspend (String) -> Boolean,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite })
     }
+    val writing = noteTextStyle(MaterialTheme.typography.bodyLarge)
+    val hintStyle = if (LocalReadingOptions.current != null) writing else LocalTextStyle.current
     Surface(
         shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = cardBorder(), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
+        border = inputBorder(), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
     ) {
         Row(Modifier.padding(start = 15.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
                 value = text, onValueChange = { text = it; failed = false }, readOnly = saving, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                textStyle = writing.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 visualTransformation = tagTransformation(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.weight(1f).semantics { contentDescription = "Quick note" },
-                decorationBox = { inner -> FieldHint(text, "Any thoughts?", inner) },
+                decorationBox = { inner -> FieldHint(text, if (compact) "Quick note" else "Any thoughts?", inner, style = hintStyle) },
             )
             val blank = text.isBlank()
+            val action = if (blank) "New note" else "Save"
             Button(
                 onClick = { if (blank) onNewNote() else submit() }, enabled = !saving,
                 modifier = Modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.small,
                 contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
             ) {
-                Icon(if (blank) Icons.Filled.Add else Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(if (blank) "New note" else "Save")
+                Icon(if (blank) Icons.Filled.Add else Icons.Filled.Check,
+                    contentDescription = if (compact) action else null, modifier = Modifier.size(if (compact) 24.dp else 19.dp))
+                if (!compact) {
+                    Spacer(Modifier.width(5.dp))
+                    Text(action)
+                }
             }
         }
     }
@@ -344,6 +358,7 @@ private fun NoteCard(
     onRemove: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
+    val readingProfile = LocalReadingOptions.current != null
     val voice = item.kind == "voice"
     val muted = colors.onSurfaceVariant
     var overflows by remember(item.text) { mutableStateOf(false) }
@@ -354,7 +369,7 @@ private fun NoteCard(
     }.padding(start = 20.dp)
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = if (voice) colors.primaryContainer.copy(alpha = .38f) else colors.surfaceContainerLowest,
+        color = if (voice && !readingProfile) colors.primaryContainer.copy(alpha = .38f) else colors.surfaceContainerLowest,
         contentColor = colors.onSurface,
         border = cardBorder(),
         modifier = Modifier.fillMaxWidth().then(rail),
@@ -389,7 +404,7 @@ private fun NoteCard(
                 )
             } else {
                 val annotated = if (item.kind == "text") {
-                    highlightedNote(AnnotatedString(item.text), colors.primary, onTag)
+                    highlightedNote(AnnotatedString(item.text), colors.primary, onTag, underlineLinks = readingProfile)
                 } else AnnotatedString(item.text)
                 val toggle = if (overflows || expanded) Modifier
                     .clickable(onClickLabel = if (expanded) "Show less" else "Show all", onClick = onToggle)
@@ -397,9 +412,9 @@ private fun NoteCard(
                 else Modifier
                 Text(
                     annotated,
-                    modifier = Modifier.fillMaxWidth().then(toggle),
-                    style = if (timeline) MaterialTheme.typography.bodyLarge else
-                        MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
+                    modifier = Modifier.readingWidth().fillMaxWidth().then(toggle),
+                    style = noteTextStyle(if (timeline) MaterialTheme.typography.bodyLarge else
+                        MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.sp)),
                     maxLines = if (expanded) Int.MAX_VALUE else 10,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },

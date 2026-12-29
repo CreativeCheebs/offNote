@@ -11,14 +11,15 @@ config carry over and notes still queued by those clients are delivered by this 
 
 ## Capture window
 
-Dark, frameless, no Save button. Drag it by its background, press `Ctrl+Enter`
+Drag the frameless window by its background. Press `Ctrl+Enter`
 (or `Alt+Enter`, or the save shortcut from Settings) to save, `Esc` to hide. A
-saved note flashes the box green and says "Saved to local outbox", then the window
-fades out. The footer hint follows the configured hotkey.
+saved note shows a confirmation in the footer before the window closes. The
+original Dark theme flashes green. The reading themes use a quiet border and
+skip the fade. The footer hint follows the configured hotkey.
 Unsaved text is kept in `%APPDATA%\QuickNote\draft.txt` (written atomically when the
 window hides and about a second after typing stops), restored on the next launch with a
 small "Draft from HH:mm" label, and removed once the note is saved or the box is emptied.
-Recognized hashtags share one teal foreground and background highlight. Highlighting
+Recognized hashtags use the selected theme's highlight. Highlighting
 uses the routing parser and does not change the plain text stored in the outbox.
 
 Keep the text of the UI to ASCII (plus the middle dot already in the footer). A
@@ -68,6 +69,11 @@ Tray, Settings... (or "Sign in to your account..." for the Sync page):
   on Save and the previous one is kept if another program already owns the new one.
 - **General**: start with Windows (a per-user `Run` entry named `OffnoteQt`), data
   folder paths.
+- **Appearance** keeps Dark as the default. Choose Paper, Sage or Night and
+  open **Reading options** to adjust note size, spacing, typeface and contrast.
+  The sample and capture window update immediately, even with a draft open.
+  Each theme has its own settings and reset. They stay on this PC in
+  `%APPDATA%\QuickNote\appearance.ini`.
 - **Sync**: server address, username and password, then **Sign in** ("Create
   account on the website" opens the server's `/register` page in the browser). Web, desktop and phone
   all use the same account. Signed in, the page shows the account name and **Sign out
@@ -166,7 +172,9 @@ Install MSYS2 packages `mingw-w64-x86_64-qt6-base` and `mingw-w64-x86_64-yaml-cp
 (0.7 or newer; built and tested with 0.9.0-1) (sqlite3 is already needed), then run `build.bat`. `launch-qt.bat` rebuilds
 incrementally before starting; quit the running copy first or the link step fails.
 
-`OffnoteQtTests.exe` (built next to the app) checks tag extraction, routing, shortcut
+`OffnoteAppearanceTests.exe` checks theme changes, contrast, preferences,
+draft selection and undo with the offscreen Qt platform. `OffnoteHighlighterTests.exe`
+checks tag highlighting. `OffnoteQtTests.exe` checks tag extraction, routing, shortcut
 parsing, config round-trips (unknown keys, version, backup), the http warning, the
 database version runner, draft storage, the sign-in QR link, account settings (shared
 sections, device keys kept, seeding, 409 adoption against a fake server), pulled-note

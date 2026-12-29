@@ -108,19 +108,62 @@
         {{end}}
         {{end}}
       </section>
-      <section class="secondary-card" aria-labelledby="g-appearance" id="appearance">
+      <section class="secondary-card" aria-labelledby="g-appearance" id="appearance" tabindex="-1">
         <h2 id="g-appearance">Appearance</h2>
-        <form class="settingsform" action="/settings" method="post">
-          <input type="hidden" name="page_size" value="{{.PageSize}}">
-          {{if eq .AutoTag "1"}}<input type="hidden" name="auto_tag" value="1">{{end}}
-          <input type="hidden" name="embed_url" value="{{.EmbedURL}}">
-          <input type="hidden" name="embed_model" value="{{.EmbedModel}}">
-          <div class="modeseg" role="radiogroup" aria-label="Theme">
-            <label><input type="radio" name="theme" value="system" {{if eq .Theme "system"}}checked{{end}}> System</label>
-            <label><input type="radio" name="theme" value="light" {{if eq .Theme "light"}}checked{{end}}> Light</label>
-            <label><input type="radio" name="theme" value="dark" {{if eq .Theme "dark"}}checked{{end}}> Dark</label>
+        <p class="hint">Paper, Sage and Night have adjustable text for reading and writing notes.</p>
+        <form class="settingsform appearance-form" action="/settings" method="post">
+          <input type="hidden" name="section" value="appearance">
+          <div class="theme-picker" role="radiogroup" aria-label="Theme">
+            {{range .Themes}}
+            <label>
+              <input type="radio" name="theme" value="{{.ID}}" {{if eq $.Appearance.ID .ID}}checked{{end}} required>
+              <span class="theme-swatch" aria-hidden="true" {{if .Reading}}data-reading="{{.ID}}"{{else}}data-swatch="{{.ID}}"{{end}}>Aa</span>
+              {{.Label}}
+            </label>
+            {{end}}
           </div>
-          <button class="btn" type="submit">Save theme</button>
+          {{range .Themes}}{{if .Reading}}
+          <div class="reading-panel" data-profile="{{.ID}}">
+            <div class="reading-sample" data-reading="{{.ID}}" data-size="{{.Size}}" data-spacing="{{.Spacing}}" data-face="{{.Face}}"{{if .Strong}} data-contrast="strong"{{end}}>
+              <p data-prose>Take the long way home. <span>#walk</span><br>Pick up bread at the corner shop.</p>
+            </div>
+            <details>
+              <summary>Reading options <span class="hint">for {{.Label}}</span></summary>
+              <div class="reading-fields">
+                <label>Note size
+                  <select name="{{.ID}}_size" data-option="size">
+                    <option value="standard" {{if eq .Size "standard"}}selected{{end}}>Standard</option>
+                    <option value="large" {{if eq .Size "large"}}selected{{end}}>Large</option>
+                    <option value="extra-large" {{if eq .Size "extra-large"}}selected{{end}}>Extra large</option>
+                  </select>
+                </label>
+                <label>Line spacing
+                  <select name="{{.ID}}_spacing" data-option="spacing">
+                    <option value="compact" {{if eq .Spacing "compact"}}selected{{end}}>Compact</option>
+                    <option value="relaxed" {{if eq .Spacing "relaxed"}}selected{{end}}>Relaxed</option>
+                    <option value="wide" {{if eq .Spacing "wide"}}selected{{end}}>Wide</option>
+                  </select>
+                </label>
+                <label>Typeface
+                  <select name="{{.ID}}_face" data-option="face">
+                    <option value="sans" {{if eq .Face "sans"}}selected{{end}}>Sans serif</option>
+                    <option value="serif" {{if eq .Face "serif"}}selected{{end}}>Serif</option>
+                  </select>
+                </label>
+              </div>
+              <label class="checkline"><input type="checkbox" name="{{.ID}}_strong" value="1" {{if .Strong}}checked{{end}}> Stronger contrast</label>
+              <button type="submit" class="linkbtn" form="reset-reading" name="theme" value="{{.ID}}">Reset reading options</button>
+            </details>
+          </div>
+          {{end}}{{end}}
+          <div class="btnrow">
+            <button class="btn" type="submit">Save theme</button>
+            {{if .AppearanceSaved}}<span role="status">Appearance saved</span>{{end}}
+          </div>
+        </form>
+        {{/* Enter in the picker must submit Save, even when the first reset button is hidden. */}}
+        <form id="reset-reading" action="/settings" method="post" hidden>
+          <input type="hidden" name="reset_reading" value="1">
         </form>
       </section>
       <section class="secondary-card" aria-labelledby="g-data" id="data">

@@ -2,6 +2,10 @@
 
 Tags use the `qt-v` prefix. Older entries are in the repository root `CHANGELOG.md`.
 
+## 0.4.0
+
+- Added Paper, Sage and Night with a live preview, adjustable note text and a quieter save confirmation.
+
 ## 0.3.1
 
 - Fixed: signing in to the same account at a new address (such as HTTPS) no longer says the notes belong to another account.

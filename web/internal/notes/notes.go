@@ -1115,7 +1115,9 @@ func loadVectors(sqldb *sql.DB, candidates []Note) map[int64][]float32 {
 	return out
 }
 
-func SetSetting(sqldb *sql.DB, key, value string) error {
+func SetSetting(sqldb interface {
+	Exec(string, ...any) (sql.Result, error)
+}, key, value string) error {
 	_, err := sqldb.Exec(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }

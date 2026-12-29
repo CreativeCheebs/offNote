@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /*
  * Thumb-reach navigation shared by the capture screen and the notes list:
@@ -46,6 +47,9 @@ fun OffnoteBottomBar(
     windowInsets: WindowInsets = NavigationBarDefaults.windowInsets,
     modifier: Modifier = Modifier,
 ) {
+    val labelStyle = if (LocalDensity.current.fontScale > 1.6f)
+        MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)
+    else MaterialTheme.typography.labelMedium
     val colors = NavigationBarItemDefaults.colors(
         selectedIconColor = MaterialTheme.colorScheme.primary,
         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -64,7 +68,7 @@ fun OffnoteBottomBar(
             selected = false,
             onClick = onSearch,
             icon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            label = { Text("Search") },
+            label = { Text("Search", style = labelStyle) },
             colors = colors,
         )
         NavigationBarItem(
@@ -79,7 +83,7 @@ fun OffnoteBottomBar(
                     },
                 ) { Icon(OffnoteIcons.Note, contentDescription = null) }
             },
-            label = { Text("Notes") },
+            label = { Text("Notes", style = labelStyle) },
             colors = colors,
             modifier = Modifier.semantics {
                 if (waitingCount > 0) stateDescription = "some not sent yet"
@@ -89,7 +93,7 @@ fun OffnoteBottomBar(
             selected = false,
             onClick = onSettings,
             icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-            label = { Text("Settings") },
+            label = { Text("Settings", style = labelStyle) },
             colors = colors,
         )
     }

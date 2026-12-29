@@ -149,6 +149,45 @@
     if (mq.addEventListener) mq.addEventListener("change", apply);
   }
 
+  // Keep links and keyboard focus clear of navigation when larger text wraps.
+  function initNavigationSpacing() {
+    if (!window.ResizeObserver) return;
+    ["topbar", "bottomnav"].forEach(function (name) {
+      var bar = $("." + name);
+      if (!bar) return;
+      function measure() {
+        document.documentElement.style.setProperty("--" + name + "-h", bar.offsetHeight + "px");
+      }
+      measure();
+      new ResizeObserver(measure).observe(bar);
+    });
+  }
+
+  // Preview edits on the sample only. The server applies the saved palette
+  // before the first paint, including on browsers with storage disabled.
+  function initAppearance() {
+    var form = $(".appearance-form");
+    if (!form) return;
+    function preview() {
+      var theme = form.elements.theme.value;
+      form.querySelectorAll(".reading-panel").forEach(function (panel) {
+        panel.hidden = panel.dataset.profile !== theme;
+        if (panel.hidden) return;
+        var sample = $(".reading-sample", panel);
+        panel.querySelectorAll("select[data-option]").forEach(function (input) {
+          sample.dataset[input.dataset.option] = input.value;
+        });
+        sample.dataset.contrast = $("input[type=checkbox]", panel).checked ? "strong" : "";
+      });
+    }
+    form.addEventListener("change", function () {
+      var saved = $('[role="status"]', form);
+      if (saved) saved.hidden = true;
+      preview();
+    });
+    preview();
+  }
+
   function initLinkedDevices() {
     var list = document.getElementById("device-list");
     var listStatus = document.getElementById("devices-status");
@@ -320,7 +359,9 @@
     initComposer();
     initSidepanel();
     initTimes();
+    initNavigationSpacing();
     initFocus();
+    initAppearance();
     initLinkedDevices();
     initPairing();
   }

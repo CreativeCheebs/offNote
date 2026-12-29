@@ -7,13 +7,22 @@ other devices. Note text is immutable; pin, archive (with Undo) and saved
 searches are this web view's own organization. One user = one SQLite file.
 
 Stack: one static Go binary (stdlib `net/http`, `modernc.org/sqlite`,
-bcrypt sessions), server-rendered pages with local CSS (violet and gold with light and dark themes) and a
+bcrypt sessions), server-rendered pages with local CSS and a
 small `app.js`. No Node build, no CDN, system fonts only. Keyboard: Ctrl/Cmd+Enter
 saves, `c` focuses the composer, `/` focuses search, Esc leaves the
 composer. Capture, search and archive work with JavaScript off. Clipboard buttons,
 sign-in QR codes and individual device management need JavaScript.
 Search uses FTS5 and optional meaning search. Select a hashtag in a note
 to filter the list, or use the layout switcher above the composer.
+
+## Appearance
+
+In **Settings → Appearance**, choose System, Light, Dark, Paper, Sage or Night.
+The three reading themes show a sample note. Open **Reading options** to try
+different note sizes, line spacing, typefaces and contrast, then choose
+**Save theme**. **Reset reading options** restores the selected theme's defaults.
+The web app remembers the settings for each theme in your account. Android and
+Windows keep their own choices. Saving a theme also works without JavaScript.
 
 ## Run locally
 

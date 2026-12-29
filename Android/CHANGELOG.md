@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.0
+
+- Add Paper, Sage and Night themes with adjustable note size, spacing, typeface and contrast.
+
 ## 1.12.0
 
 - Add one-tap voice, text and stylus widgets alongside Quick note.

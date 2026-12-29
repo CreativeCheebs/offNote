@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.offnote.shared.settings.SettingsLogic
+import com.offnote.shared.settings.ReadingOptions
 import kotlinx.coroutines.delay
 
 /** Warm paper surfaces with violet actions. Wallpaper colours can replace the scheme. */
@@ -152,7 +153,18 @@ object OffnoteExtraColors {
 val LocalOffnoteDark = staticCompositionLocalOf { false }
 
 @Composable
-fun offnoteExtras(): OffnoteExtras = if (LocalOffnoteDark.current) OffnoteExtraColors.dark else OffnoteExtraColors.light
+fun offnoteExtras(): OffnoteExtras {
+    if (LocalReadingOptions.current != null) {
+        val colors = MaterialTheme.colorScheme
+        return OffnoteExtras(
+            card = colors.surface,
+            success = colors.secondary,
+            successContainer = colors.secondaryContainer,
+            onSuccessContainer = colors.secondary,
+        )
+    }
+    return if (LocalOffnoteDark.current) OffnoteExtraColors.dark else OffnoteExtraColors.light
+}
 
 private val OffnoteTypography = Typography(
     displaySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = 0.sp),
@@ -189,9 +201,10 @@ private val OffnoteShapes = Shapes(
 fun OffnoteTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     colorScheme: ColorScheme? = null,
+    readingOptions: ReadingOptions? = null,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalOffnoteDark provides darkTheme) {
+    CompositionLocalProvider(LocalOffnoteDark provides darkTheme, LocalReadingOptions provides readingOptions) {
         MaterialTheme(
             colorScheme = colorScheme ?: if (darkTheme) OffnoteDarkColors else OffnoteLightColors,
             typography = OffnoteTypography,
@@ -234,6 +247,10 @@ private fun SavedPill(visible: Boolean, label: String, modifier: Modifier = Modi
 
 @Composable
 internal fun cardBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
+@Composable
+internal fun inputBorder() = if (LocalReadingOptions.current == null) cardBorder()
+    else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -332,6 +349,8 @@ fun CaptureScreen(
     }
 
     Scaffold(
+        containerColor = if (LocalReadingOptions.current != null) MaterialTheme.colorScheme.surface
+            else MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
@@ -456,16 +475,16 @@ fun CaptureScreen(
                             if (focusToken > 0) keyboard?.show()
                         }
                         val showDate = dateLabel.isNotEmpty() && maxHeight >= 112.dp
-                        Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
+                        Column(Modifier.align(Alignment.TopCenter).readingWidth().fillMaxSize().padding(horizontal = 6.dp)) {
                             if (showDate) {
                                 Text(dateLabel, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 5.dp, bottom = 14.dp))
                             }
-                            val writing = MaterialTheme.typography.bodyLarge.copy(
+                            val writing = noteTextStyle(MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = 20.sp, lineHeight = 31.sp, letterSpacing = (-0.2).sp,
                                 color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            ))
                             BasicTextField(
                                 value = note,
                                 onValueChange = {

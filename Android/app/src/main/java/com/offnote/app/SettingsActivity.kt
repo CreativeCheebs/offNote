@@ -178,8 +178,10 @@ class SettingsActivity : ComponentActivity() {
                             theme = DevicePrefs.theme,
                             openAppTo = DevicePrefs.openAppTo,
                             themeOptions = AppearancePrefs.themeOptions(Build.VERSION.SDK_INT),
+                            readingOptions = DevicePrefs.readingOptions,
                         ),
                         onThemeChange = { DevicePrefs.setTheme(this, it) },
+                        onReadingOptionsChange = { DevicePrefs.setReadingOptions(this, it) },
                         onOpenAppToChange = { DevicePrefs.setOpenAppTo(this, it) },
                         onDeliveryLog = { startActivity(Intent(this, DeliveryLogActivity::class.java)) },
                         onExportNotes = {

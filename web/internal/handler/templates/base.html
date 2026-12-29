@@ -1,10 +1,11 @@
 {{define "head"}}<!doctype html>
-<html lang="en"{{if and .Theme (ne .Theme "system")}} data-theme="{{.Theme}}"{{end}}>
+<html lang="en"{{with .Appearance}}{{if and .ID (ne .ID "system")}} data-theme="{{.ID}}"{{end}}{{if .Reading}} data-reading="{{.ID}}" data-size="{{.Size}}" data-spacing="{{.Spacing}}" data-face="{{.Face}}"{{if .Strong}} data-contrast="strong"{{end}}{{end}}{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f8f7f4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1b1b21" media="(prefers-color-scheme: dark)">
+{{if and .Appearance .Appearance.BrowserColor}}<meta name="theme-color" content="{{.Appearance.BrowserColor}}">
+{{else}}<meta name="theme-color" content="#f8f7f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1b21" media="(prefers-color-scheme: dark)">{{end}}
 <title>{{.Title}} — Offnote</title>
 <link rel="icon" href="/static/offnote.svg">
 <link rel="stylesheet" href="/static/style.css?v={{version}}">

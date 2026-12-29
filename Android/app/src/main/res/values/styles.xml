@@ -1,4 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Offnote" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <!-- Android draws the launch window before it can read the user's theme. -->
+    <style name="Theme.Offnote" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#232526</item>
+    </style>
 </resources>

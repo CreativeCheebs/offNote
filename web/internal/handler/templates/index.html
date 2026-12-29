@@ -15,7 +15,7 @@
       </form>
     </div>
     <form class="composer" id="composer" action="/notes" method="post">
-      <textarea name="body" rows="3" placeholder="Any thoughts? Add a #tag to find them later." aria-label="New note" required>{{.Draft}}</textarea>
+      <textarea data-prose name="body" rows="3" placeholder="Any thoughts? Add a #tag to find them later." aria-label="New note" required>{{.Draft}}</textarea>
       <p class="tagpreview" aria-live="polite" hidden>Tags <span class="tagchips"></span></p>
       <div class="toolbar">
         <details class="addplace" {{if .DraftLocation}}open{{end}}>

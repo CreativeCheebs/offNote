@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -31,14 +33,20 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.offnote.shared.settings.AppearancePrefs
 import com.offnote.shared.settings.ConnectionTypes
+import com.offnote.shared.settings.NoteSize
+import com.offnote.shared.settings.NoteSpacing
+import com.offnote.shared.settings.NoteTypeface
+import com.offnote.shared.settings.ReadingOptions
 import com.offnote.shared.settings.RecordingMode
 import com.offnote.shared.settings.SettingsLogic
 import com.offnote.shared.settings.SettingsState
@@ -109,6 +117,7 @@ fun SettingsScreen(
     /** Null hides the Appearance group (hosts without device preferences). */
     appearance: UiAppearance? = null,
     onThemeChange: (String) -> Unit = {},
+    onReadingOptionsChange: (ReadingOptions) -> Unit = {},
     onOpenAppToChange: (String) -> Unit = {},
     /** Null hides the Delivery log button. */
     onDeliveryLog: (() -> Unit)? = null,
@@ -332,8 +341,13 @@ fun SettingsScreen(
                                 labelOf = { AppearancePrefs.themeLabel(it) },
                                 onSelect = onThemeChange,
                             )
-                            if (AppearancePrefs.THEME_WALLPAPER in appearance.themeOptions) {
+                            appearance.readingOptions?.let { options ->
+                                ReadingPreferences(options, onReadingOptionsChange)
+                            }
+                            if (appearance.theme == AppearancePrefs.THEME_WALLPAPER) {
                                 HelperText("Wallpaper colours take their tones from your phone's wallpaper.")
+                            } else if (appearance.readingOptions == null) {
+                                HelperText("Choose Paper, Sage or Night to adjust how your notes look.")
                             }
                             DropdownField(
                                 label = "Open app to",
@@ -820,7 +834,64 @@ data class UiAppearance(
     val openAppTo: String = AppearancePrefs.OPEN_NEW_NOTE,
     /** Theme ids offered on this device; Wallpaper only where supported. */
     val themeOptions: List<String> = AppearancePrefs.THEMES - AppearancePrefs.THEME_WALLPAPER,
+    val readingOptions: ReadingOptions? = null,
 )
+
+@Composable
+private fun ReadingPreferences(options: ReadingOptions, onChange: (ReadingOptions) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = colors.surface,
+        border = cardBorder(),
+    ) {
+        Text(
+            highlightedNote(AnnotatedString("Take the long way home. #walk\nPick up bread at the corner shop."), colors.primary),
+            modifier = Modifier.padding(12.dp),
+            style = noteTextStyle(MaterialTheme.typography.bodyLarge),
+        )
+    }
+    OutlinedButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth().semantics {
+            stateDescription = if (expanded) "expanded" else "collapsed"
+        },
+    ) {
+        Text("Reading options", modifier = Modifier.weight(1f))
+        Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, contentDescription = null)
+    }
+    if (expanded) {
+        DropdownField(
+            label = "Note size", value = options.size.label, options = NoteSize.entries,
+            labelOf = { it.label }, onSelect = { onChange(options.copy(size = it)) },
+        )
+        DropdownField(
+            label = "Line spacing", value = options.spacing.label, options = NoteSpacing.entries,
+            labelOf = { it.label }, onSelect = { onChange(options.copy(spacing = it)) },
+        )
+        DropdownField(
+            label = "Typeface", value = options.typeface.label, options = NoteTypeface.entries,
+            labelOf = { it.label }, onSelect = { onChange(options.copy(typeface = it)) },
+        )
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                value = options.strongerContrast,
+                role = Role.Switch,
+                onValueChange = { onChange(options.copy(strongerContrast = it)) },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Stronger contrast", modifier = Modifier.weight(1f))
+            Switch(checked = options.strongerContrast, onCheckedChange = null)
+        }
+        OutlinedButton(onClick = { onChange(ReadingOptions()) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Reset reading options")
+        }
+    }
+}
 
 @Composable
 private fun SettingsGroup(title: String, modifier: Modifier = Modifier) {
@@ -1030,14 +1101,14 @@ private fun ConnectionForm(
 
 /** Compact dropdown for theme / default connection / rule targets. */
 @Composable
-private fun DropdownField(
+private fun <T> DropdownField(
     label: String?,
     value: String,
-    options: List<String>,
-    onSelect: (String) -> Unit,
+    options: List<T>,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     /** Menu text for an option; [onSelect] always gets the option itself. */
-    labelOf: (String) -> String = { it },
+    labelOf: (T) -> String = { it.toString() },
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(modifier) {
@@ -1051,7 +1122,9 @@ private fun DropdownField(
                 enabled = options.isNotEmpty(),
                 shape = MaterialTheme.shapes.small,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics {
+                    if (label != null) contentDescription = "$label, $value"
+                },
             ) {
                 // One line: long labels (folder connections) are cut short here, shown in full in the menu.
                 Text(
