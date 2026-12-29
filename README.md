@@ -31,16 +31,17 @@ The release is signed with a local self-signed certificate. Windows may show a
 SmartScreen warning because the certificate is not issued by a trusted authority.
 For the portable ZIP, extract the whole folder and run `Offnote.exe`.
 
-To build from source instead (about five minutes):
+### Build Windows from source
 
-1. Install [MSYS2](https://www.msys2.org/) with the default options.
-2. Open the **MSYS2 MINGW64** terminal and run:
+Install [MSYS2](https://www.msys2.org/), then open its **UCRT64** terminal
+in this repository. Quit any running copy of Offnote before launching the build.
 
-   ```
-   pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-make mingw-w64-x86_64-qt6-base mingw-w64-x86_64-yaml-cpp mingw-w64-x86_64-sqlite3
-   ```
-3. Download this repository and double-click **`launch-qt.bat`**. It builds the
-   app and starts it. (Quit Offnote before running it again, so it can rebuild.)
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,yaml-cpp,sqlite3}
+cmake -S qt-offnote -B qt-offnote/build-ucrt -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build qt-offnote/build-ucrt
+./qt-offnote/build-ucrt/OffnoteQt.exe
+```
 
 Offnote opens Settings and appears in the system tray. Opening its Start menu shortcut again brings Settings forward. Press `Alt+Space` to write a note.
 

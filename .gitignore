@@ -15,6 +15,7 @@ avalonia-offnote/bin/
 avalonia-offnote/obj/
 gtk-offnote/*.exe
 qt-offnote/build/
+qt-offnote/build-ucrt/
 dist
 dist-ssr
 *.local

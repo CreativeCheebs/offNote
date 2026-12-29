@@ -168,9 +168,12 @@ Launching Offnote opens Settings; launching it again brings Settings forward in 
 
 ## Build and test
 
-Install MSYS2 packages `mingw-w64-x86_64-qt6-base` and `mingw-w64-x86_64-yaml-cpp`
-(0.7 or newer; built and tested with 0.9.0-1) (sqlite3 is already needed), then run `build.bat`. `launch-qt.bat` rebuilds
-incrementally before starting; quit the running copy first or the link step fails.
+For a new installation, use the [UCRT64 build steps](../README.md#build-windows-from-source).
+In the UCRT64 terminal, run `ctest --test-dir build-ucrt --output-on-failure`
+from this folder to test the build.
+
+Existing MINGW64 installations with Qt 6, yaml-cpp and SQLite can still use
+`build.bat` and `launch-qt.bat`. Quit Offnote first so the linker can replace the executable.
 
 `OffnoteAppearanceTests.exe` checks theme changes, contrast, preferences,
 draft selection and undo with the offscreen Qt platform. `OffnoteHighlighterTests.exe`
