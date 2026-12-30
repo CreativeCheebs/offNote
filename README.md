@@ -18,7 +18,6 @@ the note waits and is retried automatically. Nothing is lost.
   default destination.
 
 [Download Offnote for Windows or Android](https://creativecheebs.github.io/offNote/get-started.html) ·
-[Try the reading themes](https://creativecheebs.github.io/offNote/features.html#reading-themes) ·
 [Self-host the web app](web/README.md#deploy)
 
 ## Install the Windows app
